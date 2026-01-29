@@ -13,6 +13,7 @@
     "test": "vitest"
   },
   "dependencies": {
+    "@skillforge/auth-service": "*",
     "@skillforge/database": "*",
     "@skillforge/shared": "*",
     "@skillforge/registry-service": "*",

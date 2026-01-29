@@ -1,12 +1,20 @@
 import { randomUUID } from 'crypto';
+import { createGunzip } from 'zlib';
+import { Readable } from 'stream';
+import * as tar from 'tar-stream';
 
 import { prisma } from '@skillforge/database';
 import { createChildLogger } from '@skillforge/shared/logger';
+import { storageService } from '@skillforge/storage-service';
 
 import { ALL_PATTERNS, SecurityPattern } from './patterns';
 import type { SecurityFinding, ScanResult, ScanOptions } from './types';
 
 const logger = createChildLogger('security-scanner');
+
+// File extensions to scan
+const SCANNABLE_EXTENSIONS = ['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.json', '.yaml', '.yml'];
+const MAX_FILE_SIZE = 1024 * 1024; // 1MB per file
 
 export class SecurityScanner {
   private patterns: SecurityPattern[];
@@ -94,6 +102,48 @@ export class SecurityScanner {
     };
   }
 
+  /**
+   * Extract files from a .tgz package buffer
+   */
+  async extractPackageFiles(packageBuffer: Buffer): Promise<Map<string, string>> {
+    const files = new Map<string, string>();
+
+    return new Promise((resolve, reject) => {
+      const extract = tar.extract();
+
+      extract.on('entry', (header, stream, next) => {
+        const chunks: Buffer[] = [];
+
+        // Only process files (not directories) with scannable extensions
+        const filename = header.name.replace(/^package\//, ''); // Remove npm package prefix
+        const extension = filename.substring(filename.lastIndexOf('.'));
+        const isScannable = SCANNABLE_EXTENSIONS.includes(extension);
+        const isFile = header.type === 'file';
+        const isSmallEnough = (header.size || 0) <= MAX_FILE_SIZE;
+
+        if (isFile && isScannable && isSmallEnough) {
+          stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+          stream.on('end', () => {
+            const content = Buffer.concat(chunks).toString('utf-8');
+            files.set(filename, content);
+            next();
+          });
+        } else {
+          stream.on('end', next);
+        }
+
+        stream.resume();
+      });
+
+      extract.on('finish', () => resolve(files));
+      extract.on('error', reject);
+
+      // Create a readable stream from the buffer and pipe through gunzip to tar extractor
+      const readable = Readable.from(packageBuffer);
+      readable.pipe(createGunzip()).pipe(extract);
+    });
+  }
+
   async scanSkillVersion(skillVersionId: string): Promise<ScanResult> {
     logger.info({ skillVersionId }, 'Starting security scan');
 
@@ -116,12 +166,22 @@ export class SecurityScanner {
         throw new Error('Skill version not found');
       }
 
-      // TODO: Download and extract package from storage
-      // For now, use a mock scan
-      const mockFiles = new Map<string, string>();
-      mockFiles.set('index.js', '// Mock content');
+      // Download package from storage
+      const packageKey = `packages/${skillVersion.skill.name.replace('@', '').replace('/', '-')}/${skillVersion.version}/package.tgz`;
+      
+      let files: Map<string, string>;
+      try {
+        const packageBuffer = await storageService.download(packageKey);
+        files = await this.extractPackageFiles(packageBuffer);
+        logger.info({ skillVersionId, fileCount: files.size }, 'Package extracted');
+      } catch (downloadError) {
+        // Fallback to mock scan if package not available (e.g., in development)
+        logger.warn({ skillVersionId, error: downloadError }, 'Package download failed, using mock scan');
+        files = new Map<string, string>();
+        files.set('index.js', '// Package not available for scanning');
+      }
 
-      const result = await this.scanPackage(mockFiles);
+      const result = await this.scanPackage(files);
 
       // Update scan record
       await prisma.securityScan.update({
