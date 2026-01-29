@@ -1,0 +1,505 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// User & Authentication
+// ============================================================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  username      String    @unique
+  displayName   String
+  avatarUrl     String?
+  bio           String?
+  website       String?
+  githubId      String?   @unique
+  githubUsername String?
+  
+  // Auth
+  passwordHash  String?
+  emailVerified DateTime?
+  
+  // Timestamps
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+  
+  // Relations
+  apiKeys           ApiKey[]
+  sessions          Session[]
+  skills            Skill[]
+  reviews           Review[]
+  purchases         Purchase[]
+  organizationMemberships OrganizationMember[]
+  auditLogs         AuditLog[]
+  
+  @@index([email])
+  @@index([githubId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  token        String   @unique
+  expiresAt    DateTime
+  userAgent    String?
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([token])
+  @@index([userId])
+}
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  userId      String
+  name        String
+  keyHash     String    @unique
+  keyPrefix   String    // First 8 chars for identification
+  scopes      String[]  @default(["read"])
+  expiresAt   DateTime?
+  lastUsedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([keyHash])
+  @@index([userId])
+}
+
+// ============================================================================
+// Organizations
+// ============================================================================
+
+model Organization {
+  id           String   @id @default(cuid())
+  name         String
+  slug         String   @unique
+  displayName  String
+  description  String?
+  avatarUrl    String?
+  website      String?
+  
+  // Billing
+  billingPlan  BillingPlan @default(FREE)
+  billingEmail String?
+  stripeCustomerId String?
+  
+  // Enterprise Features
+  ssoEnabled   Boolean  @default(false)
+  ssoProvider  String?
+  ssoConfig    Json?
+  
+  // Settings
+  settings     Json     @default("{}")
+  
+  // Timestamps
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  // Relations
+  members      OrganizationMember[]
+  skills       Skill[]
+  auditLogs    AuditLog[]
+  approvedSkills ApprovedSkill[]
+  
+  @@index([slug])
+}
+
+model OrganizationMember {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String
+  role           OrgRole  @default(MEMBER)
+  joinedAt       DateTime @default(now())
+  
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([organizationId, userId])
+  @@index([organizationId])
+  @@index([userId])
+}
+
+enum BillingPlan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+// ============================================================================
+// Skills
+// ============================================================================
+
+model Skill {
+  id              String   @id @default(cuid())
+  name            String   @unique // e.g., "@acme/jira-integration"
+  namespace       String   // e.g., "acme"
+  packageName     String   // e.g., "jira-integration"
+  
+  // Metadata
+  description     String
+  longDescription String?
+  readme          String?
+  
+  // Ownership
+  authorId        String
+  organizationId  String?
+  
+  // Classification
+  category        SkillCategory
+  keywords        String[]
+  capabilities    String[]
+  
+  // Pricing
+  pricingType     PricingType @default(FREE)
+  price           Decimal?    @db.Decimal(10, 2)
+  currency        String      @default("USD")
+  billingPeriod   BillingPeriod?
+  
+  // Status
+  isPrivate       Boolean     @default(false)
+  isDeprecated    Boolean     @default(false)
+  deprecationMessage String?
+  
+  // Verification
+  securityStatus    SecurityStatus    @default(UNSCANNED)
+  verificationStatus VerificationStatus @default(UNVERIFIED)
+  
+  // Stats (denormalized for performance)
+  downloadCount   Int      @default(0)
+  starCount       Int      @default(0)
+  reviewCount     Int      @default(0)
+  avgRating       Decimal? @db.Decimal(2, 1)
+  
+  // Repository & Docs
+  repository      String?
+  documentation   String?
+  homepage        String?
+  license         String   @default("MIT")
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  publishedAt     DateTime?
+  
+  // Relations
+  author          User          @relation(fields: [authorId], references: [id])
+  organization    Organization? @relation(fields: [organizationId], references: [id])
+  versions        SkillVersion[]
+  reviews         Review[]
+  purchases       Purchase[]
+  approvals       ApprovedSkill[]
+  
+  @@unique([namespace, packageName])
+  @@index([authorId])
+  @@index([organizationId])
+  @@index([category])
+  @@index([isPrivate, publishedAt])
+}
+
+model SkillVersion {
+  id            String   @id @default(cuid())
+  skillId       String
+  version       String   // Semver
+  
+  // Package
+  manifest      Json     // Full skillforge.yaml content
+  packageUrl    String   // S3 URL
+  packageSize   Int      // Bytes
+  checksum      String   // SHA256
+  signature     String?  // Code signing signature
+  
+  // Compatibility
+  sdkVersion    String   // Required Copilot SDK version
+  mcpVersion    String?  // MCP version if applicable
+  nodeVersion   String?  // Node.js version requirement
+  
+  // Dependencies
+  dependencies  Json     @default("{}") // { "@skillforge/auth": "^1.0.0" }
+  
+  // Tools provided
+  tools         Json     @default("[]") // Array of tool definitions
+  
+  // Security
+  securityScanId String?
+  
+  // Stats
+  downloadCount Int      @default(0)
+  
+  // Changelog
+  changelog     String?
+  
+  // Timestamps
+  publishedAt   DateTime @default(now())
+  deprecatedAt  DateTime?
+  
+  // Relations
+  skill         Skill        @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  securityScan  SecurityScan? @relation(fields: [securityScanId], references: [id])
+  
+  @@unique([skillId, version])
+  @@index([skillId])
+  @@index([publishedAt])
+}
+
+enum SkillCategory {
+  INTEGRATIONS
+  ANALYSIS
+  CODE_GENERATION
+  DOCUMENTATION
+  TESTING
+  DEVOPS
+  DATA
+  SECURITY
+  OTHER
+}
+
+enum PricingType {
+  FREE
+  ONE_TIME
+  SUBSCRIPTION
+  USAGE_BASED
+  FREEMIUM
+}
+
+enum BillingPeriod {
+  MONTHLY
+  YEARLY
+}
+
+enum SecurityStatus {
+  UNSCANNED
+  SCANNING
+  PASSED
+  WARNING
+  FAILED
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  SCANNED
+  VERIFIED
+  ENTERPRISE_VERIFIED
+}
+
+// ============================================================================
+// Security Scanning
+// ============================================================================
+
+model SecurityScan {
+  id              String   @id @default(cuid())
+  status          ScanStatus @default(PENDING)
+  
+  // Findings
+  findings        Json     @default("[]") // Array of SecurityFinding
+  criticalCount   Int      @default(0)
+  highCount       Int      @default(0)
+  mediumCount     Int      @default(0)
+  lowCount        Int      @default(0)
+  
+  // Scan metadata
+  scannerVersion  String?
+  scanDuration    Int?     // Milliseconds
+  
+  // Timestamps
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime @default(now())
+  
+  // Relations
+  skillVersions   SkillVersion[]
+  
+  @@index([status])
+}
+
+enum ScanStatus {
+  PENDING
+  RUNNING
+  PASSED
+  FAILED
+  ERROR
+}
+
+// ============================================================================
+// Reviews & Ratings
+// ============================================================================
+
+model Review {
+  id                String   @id @default(cuid())
+  skillId           String
+  userId            String
+  
+  // Content
+  rating            Int      // 1-5
+  title             String?
+  content           String
+  
+  // Metadata
+  isVerifiedPurchase Boolean @default(false)
+  helpfulCount      Int      @default(0)
+  
+  // Moderation
+  isHidden          Boolean  @default(false)
+  moderationNote    String?
+  
+  // Creator response
+  creatorResponse   String?
+  creatorRespondedAt DateTime?
+  
+  // Timestamps
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  // Relations
+  skill             Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([skillId, userId])
+  @@index([skillId])
+  @@index([userId])
+  @@index([rating])
+}
+
+// ============================================================================
+// Purchases & Licensing
+// ============================================================================
+
+model Purchase {
+  id                  String   @id @default(cuid())
+  userId              String
+  skillId             String
+  
+  // Type
+  type                PurchaseType
+  status              PurchaseStatus @default(ACTIVE)
+  
+  // Stripe
+  stripePaymentIntentId String?
+  stripeSubscriptionId  String?
+  stripeCustomerId      String?
+  
+  // Amounts
+  amount              Decimal  @db.Decimal(10, 2)
+  currency            String   @default("USD")
+  platformFee         Decimal  @db.Decimal(10, 2) // 30%
+  creatorEarnings     Decimal  @db.Decimal(10, 2) // 70%
+  
+  // License
+  licenseKey          String?  @unique
+  
+  // Trial
+  trialEndsAt         DateTime?
+  
+  // Timestamps
+  createdAt           DateTime @default(now())
+  expiresAt           DateTime?
+  cancelledAt         DateTime?
+  refundedAt          DateTime?
+  
+  // Relations
+  user                User     @relation(fields: [userId], references: [id])
+  skill               Skill    @relation(fields: [skillId], references: [id])
+  
+  @@index([userId])
+  @@index([skillId])
+  @@index([stripeSubscriptionId])
+  @@index([licenseKey])
+}
+
+enum PurchaseType {
+  ONE_TIME
+  SUBSCRIPTION
+  TRIAL
+}
+
+enum PurchaseStatus {
+  ACTIVE
+  CANCELLED
+  EXPIRED
+  REFUNDED
+  PAST_DUE
+}
+
+// ============================================================================
+// Enterprise Features
+// ============================================================================
+
+model ApprovedSkill {
+  id              String   @id @default(cuid())
+  organizationId  String
+  skillId         String
+  approvedById    String?
+  note            String?
+  createdAt       DateTime @default(now())
+  
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  skill           Skill        @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  
+  @@unique([organizationId, skillId])
+  @@index([organizationId])
+}
+
+model AuditLog {
+  id              String   @id @default(cuid())
+  organizationId  String?
+  userId          String?
+  
+  // Action
+  action          String   // e.g., "skill.publish", "user.login"
+  resourceType    String   // e.g., "skill", "user", "organization"
+  resourceId      String?
+  
+  // Details
+  metadata        Json     @default("{}")
+  
+  // Request context
+  ipAddress       String?
+  userAgent       String?
+  
+  // Timestamp
+  timestamp       DateTime @default(now())
+  
+  // Relations
+  organization    Organization? @relation(fields: [organizationId], references: [id])
+  user            User?         @relation(fields: [userId], references: [id])
+  
+  @@index([organizationId, timestamp])
+  @@index([userId, timestamp])
+  @@index([action, timestamp])
+  @@index([resourceType, resourceId])
+}
+
+// ============================================================================
+// Analytics (for real-time counters; detailed analytics in ClickHouse)
+// ============================================================================
+
+model SkillDownload {
+  id          String   @id @default(cuid())
+  skillId     String
+  versionId   String
+  userId      String?
+  ipAddress   String?
+  userAgent   String?
+  timestamp   DateTime @default(now())
+  
+  @@index([skillId, timestamp])
+  @@index([versionId])
+}

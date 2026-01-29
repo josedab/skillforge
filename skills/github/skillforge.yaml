@@ -1,0 +1,41 @@
+name: "@skillforge/github"
+version: "1.0.0"
+description: "GitHub integration for Copilot agents - access repositories, issues, PRs, and more"
+author:
+  name: "SkillForge"
+  email: "skills@skillforge.dev"
+
+license: "MIT"
+
+copilot:
+  sdkVersion: ">=1.0.0"
+
+capabilities:
+  - github:read
+  - github:write
+
+tools:
+  - name: github_get_repo
+    description: "Get information about a GitHub repository"
+  - name: github_list_issues
+    description: "List issues in a GitHub repository"
+  - name: github_get_issue
+    description: "Get details of a specific issue"
+  - name: github_create_issue
+    description: "Create a new issue in a repository"
+  - name: github_list_prs
+    description: "List pull requests in a repository"
+  - name: github_get_pr
+    description: "Get details of a specific pull request"
+  - name: github_get_file
+    description: "Get contents of a file from a repository"
+
+keywords:
+  - github
+  - git
+  - repositories
+  - issues
+  - pull-requests
+
+repository: "https://github.com/skillforge/github-skill"
+documentation: "https://docs.skillforge.dev/skills/github"
