@@ -71,3 +71,23 @@ export async function optionalAuth(
     // Ignore auth errors for optional auth
   }
 }
+
+export async function requireAdmin(
+  request: FastifyRequest,
+  _reply: FastifyReply
+): Promise<void> {
+  // Check if user is authenticated first
+  if (!request.user) {
+    throw Errors.unauthorized();
+  }
+  
+  // In production, check user role from database
+  // For now, use a simple check based on special admin emails/usernames
+  const adminUsers = (process.env.ADMIN_USERS || '').split(',').map(u => u.trim().toLowerCase());
+  const isAdmin = adminUsers.includes(request.user.email.toLowerCase()) ||
+                  adminUsers.includes(request.user.username.toLowerCase());
+  
+  if (!isAdmin) {
+    throw Errors.forbidden('Admin access required');
+  }
+}

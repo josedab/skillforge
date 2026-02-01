@@ -2,14 +2,10 @@ import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { Errors } from '@skillforge/shared/errors';
-import { RegistryService } from '@skillforge/registry-service';
-import { PublisherService } from '@skillforge/publisher-service';
-import { StorageService } from '@skillforge/storage-service';
+import { registryService } from '@skillforge/registry-service';
+import { publisherService } from '@skillforge/publisher-service';
+import { storageService } from '@skillforge/storage-service';
 import { authenticate, optionalAuth } from '../middleware/auth';
-
-const registryService = new RegistryService();
-const publisherService = new PublisherService();
-const storageService = new StorageService();
 
 // Validation schemas
 const skillNameSchema = z.string().regex(/^@[\w-]+\/[\w-]+$/, 'Invalid skill name format');
@@ -255,6 +251,209 @@ export async function skillRoutes(app: FastifyInstance): Promise<void> {
       name: decodedName,
       version,
       downloadUrl,
+    };
+  });
+
+  // Deprecate a skill
+  app.post('/:name/deprecate', {
+    preHandler: authenticate,
+    schema: {
+      description: 'Mark a skill as deprecated',
+      tags: ['Skills'],
+      params: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+        },
+        required: ['name'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          message: { type: 'string', maxLength: 1000 },
+          alternative: { type: 'string', description: 'Name of alternative skill' },
+        },
+      },
+    },
+  }, async (request) => {
+    const { name } = request.params as { name: string };
+    const { message, alternative } = request.body as { message?: string; alternative?: string };
+    const decodedName = decodeURIComponent(name);
+    const userId = request.user?.id;
+
+    const skill = await registryService.getSkill(decodedName);
+    
+    if (!skill) {
+      throw Errors.notFound('Skill not found');
+    }
+
+    if (skill.authorId !== userId) {
+      throw Errors.forbidden('Only the skill author can deprecate it');
+    }
+
+    // Build deprecation message
+    let deprecationMessage = message || 'This skill has been deprecated.';
+    if (alternative) {
+      deprecationMessage += ` Consider using ${alternative} instead.`;
+    }
+
+    const updated = await registryService.updateSkill(decodedName, {
+      isDeprecated: true,
+      deprecationMessage,
+    });
+
+    return {
+      message: 'Skill deprecated successfully',
+      skill: {
+        name: updated.name,
+        isDeprecated: updated.isDeprecated,
+        deprecationMessage: updated.deprecationMessage,
+      },
+    };
+  });
+
+  // Undeprecate a skill
+  app.post('/:name/undeprecate', {
+    preHandler: authenticate,
+    schema: {
+      description: 'Remove deprecation from a skill',
+      tags: ['Skills'],
+      params: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+        },
+        required: ['name'],
+      },
+    },
+  }, async (request) => {
+    const { name } = request.params as { name: string };
+    const decodedName = decodeURIComponent(name);
+    const userId = request.user?.id;
+
+    const skill = await registryService.getSkill(decodedName);
+    
+    if (!skill) {
+      throw Errors.notFound('Skill not found');
+    }
+
+    if (skill.authorId !== userId) {
+      throw Errors.forbidden('Only the skill author can undeprecate it');
+    }
+
+    const updated = await registryService.updateSkill(decodedName, {
+      isDeprecated: false,
+      deprecationMessage: null,
+    });
+
+    return {
+      message: 'Skill undeprecated successfully',
+      skill: {
+        name: updated.name,
+        isDeprecated: updated.isDeprecated,
+      },
+    };
+  });
+
+  // Deprecate a specific version
+  app.post('/:name/versions/:version/deprecate', {
+    preHandler: authenticate,
+    schema: {
+      description: 'Mark a specific version as deprecated',
+      tags: ['Skills'],
+      params: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          version: { type: 'string' },
+        },
+        required: ['name', 'version'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          message: { type: 'string' },
+          recommendedVersion: { type: 'string' },
+        },
+      },
+    },
+  }, async (request) => {
+    const { name, version } = request.params as { name: string; version: string };
+    const { message, recommendedVersion } = request.body as { message?: string; recommendedVersion?: string };
+    const decodedName = decodeURIComponent(name);
+    const userId = request.user?.id;
+
+    const skill = await registryService.getSkill(decodedName);
+    
+    if (!skill) {
+      throw Errors.notFound('Skill not found');
+    }
+
+    if (skill.authorId !== userId) {
+      throw Errors.forbidden('Only the skill author can deprecate versions');
+    }
+
+    const updated = await registryService.deprecateVersion(decodedName, version, {
+      message,
+      recommendedVersion,
+    });
+
+    return {
+      message: 'Version deprecated successfully',
+      version: updated,
+    };
+  });
+
+  // Get migration path for deprecated skill
+  app.get('/:name/migration-path', {
+    schema: {
+      description: 'Get migration suggestions for a deprecated skill',
+      tags: ['Skills'],
+      params: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+        },
+        required: ['name'],
+      },
+    },
+  }, async (request) => {
+    const { name } = request.params as { name: string };
+    const decodedName = decodeURIComponent(name);
+
+    const skill = await registryService.getSkill(decodedName);
+    
+    if (!skill) {
+      throw Errors.notFound('Skill not found');
+    }
+
+    // Parse alternative from deprecation message if present
+    let suggestedAlternative: string | null = null;
+    if (skill.deprecationMessage) {
+      const match = skill.deprecationMessage.match(/Consider using (@[\w-]+\/[\w-]+) instead/);
+      if (match) {
+        suggestedAlternative = match[1];
+      }
+    }
+
+    // Find similar skills in the same category
+    const similarSkills = await registryService.findSimilarSkills(decodedName, 5);
+
+    return {
+      skill: {
+        name: skill.name,
+        isDeprecated: skill.isDeprecated,
+        deprecationMessage: skill.deprecationMessage,
+      },
+      migration: {
+        suggestedAlternative,
+        similarSkills: similarSkills.map(s => ({
+          name: s.name,
+          description: s.description,
+          downloadCount: s.downloadCount,
+          avgRating: s.avgRating,
+        })),
+      },
     };
   });
 }

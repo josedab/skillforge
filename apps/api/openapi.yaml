@@ -1,0 +1,867 @@
+openapi: 3.1.0
+info:
+  title: SkillForge API
+  description: |
+    API for the SkillForge Marketplace - the marketplace for GitHub Copilot Agent Skills.
+    
+    ## Authentication
+    
+    Most endpoints require authentication via JWT Bearer token or API Key.
+    
+    ### Bearer Token
+    Obtain a token via the `/api/v1/auth/login` endpoint and include it in the `Authorization` header:
+    ```
+    Authorization: Bearer <token>
+    ```
+    
+    ### API Key
+    For programmatic access, use an API key in the `X-API-Key` header:
+    ```
+    X-API-Key: <your-api-key>
+    ```
+    
+    ## Rate Limiting
+    
+    API calls are rate limited to 100 requests per minute per API key or IP address.
+    
+    ## Versioning
+    
+    All endpoints are versioned with `/api/v1/` prefix. Breaking changes will be introduced in new versions.
+    
+  version: 3.0.0
+  contact:
+    name: SkillForge Team
+    email: support@skillforge.dev
+    url: https://skillforge.dev
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:4000
+    description: Local development server
+  - url: https://api.skillforge.dev
+    description: Production server
+
+tags:
+  - name: Authentication
+    description: User authentication and authorization
+  - name: Skills
+    description: Skill management operations
+  - name: Search
+    description: Search and discovery
+  - name: Users
+    description: User profile and settings
+  - name: Analytics
+    description: Usage and revenue analytics
+  - name: Trust Scores
+    description: Trust score management
+  - name: AI Generation
+    description: AI-powered skill generation
+  - name: Playground
+    description: Skill testing sandbox
+  - name: Governance
+    description: Policy and compliance
+  - name: Admin
+    description: Administrative operations
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      description: Check API health status
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: API is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [healthy]
+                  timestamp:
+                    type: string
+                    format: date-time
+
+  /api/v1/auth/login:
+    post:
+      summary: Login
+      description: Authenticate with email and password
+      operationId: login
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 8
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+
+  /api/v1/auth/register:
+    post:
+      summary: Register
+      description: Create a new user account
+      operationId: register
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+                - username
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 8
+                username:
+                  type: string
+                  minLength: 3
+                  maxLength: 30
+      responses:
+        '201':
+          description: Registration successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '409':
+          description: Email or username already exists
+
+  /api/v1/skills:
+    get:
+      summary: List skills
+      description: Get a paginated list of public skills
+      operationId: listSkills
+      tags:
+        - Skills
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [downloads, rating, created, updated]
+      responses:
+        '200':
+          description: List of skills
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillList'
+    post:
+      summary: Create skill
+      description: Create a new skill
+      operationId: createSkill
+      tags:
+        - Skills
+      security:
+        - bearerAuth: []
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSkillInput'
+      responses:
+        '201':
+          description: Skill created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Skill'
+        '401':
+          description: Unauthorized
+        '422':
+          description: Validation error
+
+  /api/v1/skills/{name}:
+    get:
+      summary: Get skill
+      description: Get skill details by name
+      operationId: getSkill
+      tags:
+        - Skills
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Skill name (e.g., @skillforge/github)
+      responses:
+        '200':
+          description: Skill details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Skill'
+        '404':
+          description: Skill not found
+
+  /api/v1/skills/{name}/publish:
+    post:
+      summary: Publish version
+      description: Publish a new version of a skill
+      operationId: publishSkill
+      tags:
+        - Skills
+      security:
+        - bearerAuth: []
+        - apiKey: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - package
+                - version
+              properties:
+                package:
+                  type: string
+                  format: binary
+                version:
+                  type: string
+                changelog:
+                  type: string
+      responses:
+        '200':
+          description: Version published
+        '401':
+          description: Unauthorized
+        '403':
+          description: Not the skill owner
+
+  /api/v1/search:
+    get:
+      summary: Search skills
+      description: Search for skills by query
+      operationId: searchSkills
+      tags:
+        - Search
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Search query
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [relevance, downloads, rating]
+      responses:
+        '200':
+          description: Search results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResults'
+
+  /api/v1/trust-scores:
+    get:
+      summary: List trust scores
+      description: Get trust scores for skills (admin only)
+      operationId: listTrustScores
+      tags:
+        - Trust Scores
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: certification
+          in: query
+          schema:
+            type: string
+            enum: [NONE, BASIC, STANDARD, PREMIUM]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PENDING, CERTIFIED, FLAGGED]
+      responses:
+        '200':
+          description: Trust scores list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrustScoreList'
+
+  /api/v1/trust-scores/{skillId}:
+    get:
+      summary: Get trust score
+      description: Get trust score for a specific skill
+      operationId: getTrustScore
+      tags:
+        - Trust Scores
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Trust score details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrustScore'
+
+  /api/v1/trust-scores/{skillId}/certify:
+    post:
+      summary: Certify skill
+      description: Grant certification to a skill (admin only)
+      operationId: certifySkill
+      tags:
+        - Trust Scores
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - level
+              properties:
+                level:
+                  type: string
+                  enum: [BASIC, STANDARD, PREMIUM]
+                notes:
+                  type: string
+      responses:
+        '200':
+          description: Certification granted
+        '403':
+          description: Not authorized
+
+  /api/v1/ai/generate:
+    post:
+      summary: Generate skill
+      description: Generate a skill from natural language description
+      operationId: generateSkill
+      tags:
+        - AI Generation
+      security:
+        - bearerAuth: []
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - prompt
+              properties:
+                prompt:
+                  type: string
+                  description: Natural language description of the skill
+                complexity:
+                  type: string
+                  enum: [SIMPLE, STANDARD, ADVANCED]
+                  default: STANDARD
+                context:
+                  type: object
+                  properties:
+                    apiDocumentation:
+                      type: string
+                    additionalNotes:
+                      type: string
+      responses:
+        '200':
+          description: Generated skill
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  model:
+                    type: string
+                  tokensUsed:
+                    type: integer
+
+  /api/v1/playground/execute:
+    post:
+      summary: Execute skill
+      description: Execute a skill in the sandbox environment
+      operationId: executeSkill
+      tags:
+        - Playground
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - skillId
+                - toolName
+                - parameters
+              properties:
+                skillId:
+                  type: string
+                toolName:
+                  type: string
+                parameters:
+                  type: object
+                mockData:
+                  type: object
+      responses:
+        '200':
+          description: Execution result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionResult'
+
+  /api/v1/governance/policies:
+    get:
+      summary: List policies
+      description: List governance policies
+      operationId: listPolicies
+      tags:
+        - Governance
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Policy list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Policy'
+    post:
+      summary: Create policy
+      description: Create a new governance policy (admin only)
+      operationId: createPolicy
+      tags:
+        - Governance
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePolicyInput'
+      responses:
+        '201':
+          description: Policy created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Policy'
+
+  /api/v1/admin/trust-scores:
+    get:
+      summary: Admin list trust scores
+      description: List all trust scores with admin filters
+      operationId: adminListTrustScores
+      tags:
+        - Admin
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: certification
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Trust scores list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminTrustScoreList'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  schemas:
+    AuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+        expiresAt:
+          type: string
+          format: date-time
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        username:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+        role:
+          type: string
+          enum: [user, admin]
+        createdAt:
+          type: string
+          format: date-time
+
+    Skill:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        version:
+          type: string
+        author:
+          $ref: '#/components/schemas/User'
+        downloads:
+          type: integer
+        rating:
+          type: number
+        category:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        trustScore:
+          $ref: '#/components/schemas/TrustScore'
+        visibility:
+          type: string
+          enum: [public, private, unlisted]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateSkillInput:
+      type: object
+      required:
+        - name
+        - description
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        visibility:
+          type: string
+          enum: [public, private, unlisted]
+          default: private
+
+    SkillList:
+      type: object
+      properties:
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/Skill'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    SearchResults:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Skill'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+        facets:
+          type: object
+
+    TrustScore:
+      type: object
+      properties:
+        skillId:
+          type: string
+        overallScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        securityScore:
+          type: integer
+        qualityScore:
+          type: integer
+        reliabilityScore:
+          type: integer
+        documentationScore:
+          type: integer
+        certificationLevel:
+          type: string
+          enum: [NONE, BASIC, STANDARD, PREMIUM]
+        certifiedAt:
+          type: string
+          format: date-time
+        certifiedBy:
+          type: string
+
+    TrustScoreList:
+      type: object
+      properties:
+        scores:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrustScore'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    AdminTrustScoreList:
+      type: object
+      properties:
+        scores:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/TrustScore'
+              - type: object
+                properties:
+                  skill:
+                    $ref: '#/components/schemas/Skill'
+                  history:
+                    type: array
+                    items:
+                      type: object
+                  findings:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SecurityFinding'
+        stats:
+          type: object
+          properties:
+            total:
+              type: integer
+            pending:
+              type: integer
+            certified:
+              type: integer
+            averageScore:
+              type: number
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    SecurityFinding:
+      type: object
+      properties:
+        id:
+          type: string
+        severity:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, INFO]
+        finding:
+          type: string
+        location:
+          type: string
+        recommendation:
+          type: string
+
+    ExecutionResult:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [completed, failed, timeout]
+        result:
+          type: object
+        error:
+          type: string
+        durationMs:
+          type: integer
+        usedMock:
+          type: boolean
+
+    Policy:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [SECURITY, COMPLIANCE, QUALITY]
+        severity:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        rules:
+          type: array
+          items:
+            type: object
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+        createdAt:
+          type: string
+          format: date-time
+
+    CreatePolicyInput:
+      type: object
+      required:
+        - name
+        - type
+        - rules
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [SECURITY, COMPLIANCE, QUALITY]
+        severity:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        rules:
+          type: array
+          items:
+            type: object
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        pages:
+          type: integer
