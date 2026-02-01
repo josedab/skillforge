@@ -39,6 +39,14 @@ model User {
   purchases         Purchase[]
   organizationMemberships OrganizationMember[]
   auditLogs         AuditLog[]
+  collections       Collection[]
+  
+  // Next-Gen Feature Relations
+  composedSkills        ComposedSkill[]
+  playgroundSessions    PlaygroundSession[]
+  skillGenerationRequests SkillGenerationRequest[]
+  authorTrustScore      AuthorTrustScore?
+  collaborationParticipants CollaborationParticipant[]
   
   @@index([email])
   @@index([githubId])
@@ -112,6 +120,13 @@ model Organization {
   skills       Skill[]
   auditLogs    AuditLog[]
   approvedSkills ApprovedSkill[]
+  webhooks     Webhook[]
+  
+  // Next-Gen Feature Relations
+  composedSkills        ComposedSkill[]
+  governancePolicies    GovernancePolicy[]
+  skillApprovalRequests SkillApprovalRequest[]
+  embeddedMarketplaces  EmbeddedMarketplace[]
   
   @@index([slug])
 }
@@ -182,6 +197,9 @@ model Skill {
   // Verification
   securityStatus    SecurityStatus    @default(UNSCANNED)
   verificationStatus VerificationStatus @default(UNVERIFIED)
+  verified          Boolean   @default(false)
+  securityScore     Int?
+  compliance        Json      @default("{}")
   
   // Stats (denormalized for performance)
   downloadCount   Int      @default(0)
@@ -207,6 +225,18 @@ model Skill {
   reviews         Review[]
   purchases       Purchase[]
   approvals       ApprovedSkill[]
+  collections     CollectionSkill[]
+  usageRecords    UsageRecord[]
+  usageTiers      UsageTier[]
+  usageQuotas     UsageQuota[]
+  
+  // Next-Gen Feature Relations
+  trustScore      SkillTrustScore?
+  analytics       SkillAnalytics[]
+  eventLogs       SkillEventLog[]
+  frameworkAdapters FrameworkAdapter[]
+  snapshots       SkillSnapshot[]
+  migrations      VersionMigration[]
   
   @@unique([namespace, packageName])
   @@index([authorId])
@@ -246,6 +276,9 @@ model SkillVersion {
   
   // Changelog
   changelog     String?
+  
+  // Deprecation
+  deprecationMessage String?
   
   // Timestamps
   publishedAt   DateTime @default(now())
@@ -502,4 +535,1388 @@ model SkillDownload {
   
   @@index([skillId, timestamp])
   @@index([versionId])
+}
+
+// ============================================================================
+// Webhooks & Notifications
+// ============================================================================
+
+model Webhook {
+  id              String   @id @default(cuid())
+  organizationId  String
+  
+  // Configuration
+  name            String
+  url             String
+  secret          String   // For signature verification
+  
+  // Event subscriptions
+  events          String[] // Array of event types
+  
+  // Status
+  isActive        Boolean  @default(true)
+  
+  // Metadata
+  description     String?
+  headers         Json     @default("{}") // Custom headers
+  
+  // Stats
+  lastTriggeredAt DateTime?
+  failureCount    Int      @default(0)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deliveries      WebhookDelivery[]
+  
+  @@index([organizationId])
+  @@index([isActive])
+}
+
+model WebhookDelivery {
+  id            String   @id @default(cuid())
+  webhookId     String
+  
+  // Event details
+  eventType     String
+  payload       Json
+  
+  // Delivery status
+  status        DeliveryStatus @default(PENDING)
+  statusCode    Int?
+  responseBody  String?
+  errorMessage  String?
+  
+  // Timing
+  attemptCount  Int      @default(0)
+  nextRetryAt   DateTime?
+  deliveredAt   DateTime?
+  
+  // Timestamps
+  createdAt     DateTime @default(now())
+  
+  // Relations
+  webhook       Webhook  @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  
+  @@index([webhookId, createdAt])
+  @@index([status, nextRetryAt])
+}
+
+enum DeliveryStatus {
+  PENDING
+  DELIVERED
+  FAILED
+  RETRYING
+}
+
+// ============================================================================
+// Collections (Curated skill bundles)
+// ============================================================================
+
+model Collection {
+  id            String   @id @default(cuid())
+  
+  // Identity
+  name          String
+  slug          String   @unique
+  description   String
+  
+  // Display
+  coverImage    String?
+  featured      Boolean  @default(false)
+  
+  // Type
+  type          CollectionType @default(CURATED)
+  
+  // Visibility
+  isPublic      Boolean  @default(true)
+  
+  // Ownership
+  createdById   String?
+  
+  // Timestamps
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  // Relations
+  createdBy     User?    @relation(fields: [createdById], references: [id])
+  skills        CollectionSkill[]
+  
+  @@index([type, isPublic])
+  @@index([featured])
+}
+
+model CollectionSkill {
+  id            String   @id @default(cuid())
+  collectionId  String
+  skillId       String
+  
+  // Ordering
+  position      Int      @default(0)
+  
+  // Optional notes
+  note          String?
+  
+  // Timestamps
+  addedAt       DateTime @default(now())
+  
+  // Relations
+  collection    Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  skill         Skill      @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  
+  @@unique([collectionId, skillId])
+  @@index([collectionId, position])
+}
+
+enum CollectionType {
+  CURATED      // Staff picks
+  FEATURED     // Homepage featured
+  TRENDING     // Auto-generated trending
+  CATEGORY     // Category bundles
+  USER         // User-created
+}
+
+// ============================================================================
+// Usage Tracking (for usage-based pricing)
+// ============================================================================
+
+model UsageRecord {
+  id            String   @id @default(cuid())
+  
+  // Who used it
+  userId        String?
+  organizationId String?
+  apiKeyId      String?
+  
+  // What was used
+  skillId       String
+  
+  // Usage details
+  endpoint      String?          // Which endpoint/capability was called
+  operation     String           // Operation type (e.g., "execute", "query")
+  
+  // Metering
+  quantity      Int      @default(1)    // Number of units consumed
+  computeMs     Int?                    // Compute time in milliseconds
+  inputTokens   Int?                    // AI input tokens if applicable
+  outputTokens  Int?                    // AI output tokens if applicable
+  
+  // Billing
+  billingPeriod String?          // e.g., "2025-07"
+  unitCost      Decimal? @db.Decimal(10, 6)  // Cost per unit
+  totalCost     Decimal? @db.Decimal(10, 4)  // Calculated total
+  
+  // Status
+  billed        Boolean  @default(false)
+  invoiceId     String?
+  
+  // Context
+  metadata      Json?
+  
+  // Timestamps
+  timestamp     DateTime @default(now())
+  
+  // Relations - Note: These are optional to allow flexibility
+  skill         Skill    @relation(fields: [skillId], references: [id])
+  
+  @@index([userId, timestamp])
+  @@index([organizationId, timestamp])
+  @@index([skillId, timestamp])
+  @@index([billingPeriod, billed])
+}
+
+model UsageTier {
+  id            String   @id @default(cuid())
+  skillId       String
+  
+  // Tier definition
+  name          String              // e.g., "Free", "Basic", "Pro"
+  minUnits      Int                 // Minimum units for this tier
+  maxUnits      Int?                // Maximum units (null = unlimited)
+  unitPrice     Decimal  @db.Decimal(10, 6)  // Price per unit in this tier
+  
+  // Flat fees
+  flatFee       Decimal? @db.Decimal(10, 2)  // Optional flat monthly fee
+  includedUnits Int      @default(0)         // Units included in flat fee
+  
+  // Limits
+  hardCap       Boolean  @default(false)     // Stop at maxUnits vs overage
+  
+  // Active status
+  isActive      Boolean  @default(true)
+  
+  // Timestamps
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  // Relations
+  skill         Skill    @relation(fields: [skillId], references: [id])
+  
+  @@index([skillId, isActive])
+}
+
+model UsageQuota {
+  id             String   @id @default(cuid())
+  
+  // Who the quota applies to
+  userId         String?
+  organizationId String?
+  
+  // What skill
+  skillId        String
+  
+  // Quota settings
+  monthlyLimit   Int              // Maximum units per month
+  currentUsage   Int      @default(0)
+  
+  // Billing period (reset monthly)
+  billingPeriod  String           // e.g., "2025-07"
+  
+  // Alerts
+  alertAt        Int?             // Alert when usage reaches this %
+  alertSent      Boolean  @default(false)
+  
+  // Overage handling
+  allowOverage   Boolean  @default(false)
+  overageRate    Decimal? @db.Decimal(10, 6)
+  
+  // Timestamps
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  // Relations
+  skill          Skill    @relation(fields: [skillId], references: [id])
+  
+  @@unique([userId, skillId, billingPeriod])
+  @@unique([organizationId, skillId, billingPeriod])
+  @@index([billingPeriod])
+}
+
+// ============================================================================
+// Feature 1: Skill Composition Engine
+// ============================================================================
+
+model ComposedSkill {
+  id              String   @id @default(cuid())
+  
+  // Identity
+  name            String
+  slug            String   @unique
+  description     String
+  
+  // Ownership
+  authorId        String
+  organizationId  String?
+  
+  // Composition definition (DAG structure)
+  definition      Json     // CompositionDefinition type
+  
+  // Compiled/validated state
+  isValid         Boolean  @default(false)
+  validationErrors Json?   // Array of validation errors
+  
+  // Publishing
+  isPublished     Boolean  @default(false)
+  publishedAt     DateTime?
+  
+  // Stats
+  executionCount  Int      @default(0)
+  avgExecutionMs  Int?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  author          User     @relation(fields: [authorId], references: [id])
+  organization    Organization? @relation(fields: [organizationId], references: [id])
+  nodes           CompositionNode[]
+  executions      CompositionExecution[]
+  
+  @@index([authorId])
+  @@index([organizationId])
+  @@index([isPublished])
+}
+
+model CompositionNode {
+  id                String   @id @default(cuid())
+  composedSkillId   String
+  
+  // Node identity
+  nodeId            String   // Unique within composition (e.g., "node_1")
+  nodeType          CompositionNodeType
+  
+  // Position for visual editor
+  positionX         Int      @default(0)
+  positionY         Int      @default(0)
+  
+  // Skill reference (for SKILL nodes)
+  skillId           String?
+  skillVersion      String?
+  toolName          String?  // Specific tool within the skill
+  
+  // Configuration
+  config            Json     @default("{}")
+  
+  // Input/output mapping
+  inputMappings     Json     @default("[]") // Array of { sourceNodeId, sourceOutput, targetInput }
+  outputMappings    Json     @default("[]") // Array of { outputName, transform? }
+  
+  // Conditional execution
+  condition         Json?    // Condition expression for conditional nodes
+  
+  // Timestamps
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  // Relations
+  composedSkill     ComposedSkill @relation(fields: [composedSkillId], references: [id], onDelete: Cascade)
+  
+  @@unique([composedSkillId, nodeId])
+  @@index([composedSkillId])
+  @@index([skillId])
+}
+
+enum CompositionNodeType {
+  INPUT           // Entry point - receives initial input
+  OUTPUT          // Exit point - produces final output
+  SKILL           // Executes a skill tool
+  TRANSFORM       // Data transformation
+  CONDITIONAL     // Branching logic
+  LOOP            // Iteration over data
+  AGGREGATE       // Combine multiple outputs
+  PARALLEL        // Execute multiple branches in parallel
+}
+
+model CompositionExecution {
+  id                String   @id @default(cuid())
+  composedSkillId   String
+  
+  // Execution context
+  userId            String?
+  organizationId    String?
+  
+  // Status
+  status            ExecutionStatus @default(PENDING)
+  
+  // Input/output
+  input             Json
+  output            Json?
+  
+  // Execution trace
+  nodeExecutions    Json     @default("[]") // Array of node execution results
+  
+  // Performance
+  startedAt         DateTime?
+  completedAt       DateTime?
+  durationMs        Int?
+  
+  // Error handling
+  errorMessage      String?
+  errorNodeId       String?
+  
+  // Timestamps
+  createdAt         DateTime @default(now())
+  
+  // Relations
+  composedSkill     ComposedSkill @relation(fields: [composedSkillId], references: [id])
+  
+  @@index([composedSkillId, createdAt])
+  @@index([userId])
+  @@index([status])
+}
+
+enum ExecutionStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+// ============================================================================
+// Feature 2: Live Skill Playground
+// ============================================================================
+
+model PlaygroundSession {
+  id              String   @id @default(cuid())
+  
+  // Session identity
+  sessionToken    String   @unique
+  
+  // User (optional for anonymous sessions)
+  userId          String?
+  
+  // Skill being tested
+  skillId         String?
+  skillVersion    String?
+  
+  // Session state
+  config          Json     @default("{}")
+  mockData        Json     @default("{}")
+  
+  // Resource limits
+  cpuLimitMs      Int      @default(5000)
+  memoryLimitMb   Int      @default(128)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  expiresAt       DateTime
+  lastActiveAt    DateTime @default(now())
+  
+  // Relations
+  user            User?    @relation(fields: [userId], references: [id])
+  executions      PlaygroundExecution[]
+  
+  @@index([sessionToken])
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PlaygroundExecution {
+  id                String   @id @default(cuid())
+  sessionId         String
+  
+  // Tool invocation
+  toolName          String
+  parameters        Json
+  
+  // Results
+  status            ExecutionStatus @default(PENDING)
+  result            Json?
+  errorMessage      String?
+  
+  // Performance
+  durationMs        Int?
+  
+  // Timestamps
+  executedAt        DateTime @default(now())
+  
+  // Relations
+  session           PlaygroundSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  
+  @@index([sessionId, executedAt])
+}
+
+// ============================================================================
+// Feature 3: AI-Powered Skill Generation
+// ============================================================================
+
+model SkillGenerationRequest {
+  id              String   @id @default(cuid())
+  
+  // Requestor
+  userId          String
+  
+  // Input
+  prompt          String   // Natural language description
+  context         Json?    // Additional context (APIs, examples)
+  
+  // Generation options
+  targetFramework String   @default("skillforge") // skillforge, langchain, etc.
+  complexity      GenerationComplexity @default(STANDARD)
+  
+  // Generated output
+  status          GenerationStatus @default(PENDING)
+  generatedCode   String?
+  generatedManifest Json?
+  
+  // Feedback
+  feedback        GenerationFeedback?
+  feedbackComment String?
+  
+  // AI metadata
+  modelUsed       String?
+  tokensUsed      Int?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  completedAt     DateTime?
+  
+  // Relations
+  user            User     @relation(fields: [userId], references: [id])
+  
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+enum GenerationComplexity {
+  SIMPLE          // Single tool, basic functionality
+  STANDARD        // Multiple tools, some logic
+  ADVANCED        // Complex workflows, error handling
+}
+
+enum GenerationStatus {
+  PENDING
+  GENERATING
+  COMPLETED
+  FAILED
+}
+
+enum GenerationFeedback {
+  HELPFUL
+  PARTIALLY_HELPFUL
+  NOT_HELPFUL
+}
+
+// ============================================================================
+// Feature 4: Trust Score & Certification
+// ============================================================================
+
+model SkillTrustScore {
+  id              String   @id @default(cuid())
+  skillId         String   @unique
+  
+  // Overall score (0-100)
+  overallScore    Int      @default(0)
+  
+  // Component scores (0-100 each)
+  securityScore   Int      @default(0)
+  qualityScore    Int      @default(0)
+  popularityScore Int      @default(0)
+  maintenanceScore Int     @default(0)
+  authorScore     Int      @default(0)
+  
+  // Raw metrics (for transparency)
+  metrics         Json     @default("{}")
+  
+  // Certification
+  certificationLevel CertificationLevel @default(NONE)
+  certifiedAt     DateTime?
+  certifiedBy     String?  // Admin user ID or "automated"
+  certificationNotes String?
+  
+  // History
+  scoreHistory    Json     @default("[]") // Array of { date, score, components }
+  
+  // Timestamps
+  calculatedAt    DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  skill           Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  
+  @@index([overallScore])
+  @@index([certificationLevel])
+}
+
+enum CertificationLevel {
+  NONE
+  SCANNED          // Automated security scan passed
+  VERIFIED         // Manual review completed
+  ENTERPRISE       // Enterprise-grade certification
+  PARTNER          // Official partner certification
+}
+
+model AuthorTrustScore {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  
+  // Overall author score (0-100)
+  overallScore    Int      @default(0)
+  
+  // Component scores
+  skillQuality    Int      @default(0)    // Average quality of published skills
+  responseRate    Int      @default(0)    // How quickly they respond to issues
+  communityStanding Int    @default(0)    // Community engagement
+  accountAge      Int      @default(0)    // Account longevity bonus
+  
+  // Badges
+  badges          Json     @default("[]") // Array of earned badges
+  
+  // Verification
+  isVerifiedPublisher Boolean @default(false)
+  verifiedAt      DateTime?
+  
+  // Timestamps
+  calculatedAt    DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([overallScore])
+  @@index([isVerifiedPublisher])
+}
+
+// ============================================================================
+// Feature 5: Real-Time Collaboration
+// ============================================================================
+
+model CollaborationSession {
+  id              String   @id @default(cuid())
+  
+  // Resource being edited
+  resourceType    CollaborationResourceType
+  resourceId      String   // Skill ID or ComposedSkill ID
+  
+  // Session state
+  isActive        Boolean  @default(true)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  lastActivityAt  DateTime @default(now())
+  
+  // Relations
+  participants    CollaborationParticipant[]
+  changes         CollaborationChange[]
+  
+  @@unique([resourceType, resourceId])
+  @@index([isActive])
+}
+
+enum CollaborationResourceType {
+  SKILL
+  COMPOSED_SKILL
+  DOCUMENTATION
+}
+
+model CollaborationParticipant {
+  id              String   @id @default(cuid())
+  sessionId       String
+  userId          String
+  
+  // Cursor position (for live cursors)
+  cursorPosition  Json?    // { file, line, column }
+  cursorColor     String   @default("#3B82F6")
+  
+  // Presence
+  isOnline        Boolean  @default(true)
+  lastSeenAt      DateTime @default(now())
+  
+  // Permissions
+  canEdit         Boolean  @default(true)
+  
+  // Relations
+  session         CollaborationSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user            User     @relation(fields: [userId], references: [id])
+  
+  @@unique([sessionId, userId])
+  @@index([sessionId])
+  @@index([userId])
+}
+
+model CollaborationChange {
+  id              String   @id @default(cuid())
+  sessionId       String
+  userId          String
+  
+  // Change details
+  changeType      ChangeType
+  path            String   // JSON path or file path
+  oldValue        Json?
+  newValue        Json?
+  
+  // Timestamps
+  timestamp       DateTime @default(now())
+  
+  // Relations
+  session         CollaborationSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  
+  @@index([sessionId, timestamp])
+}
+
+enum ChangeType {
+  INSERT
+  UPDATE
+  DELETE
+  MOVE
+}
+
+// ============================================================================
+// Feature 6: Skill Analytics Dashboard
+// ============================================================================
+
+model SkillAnalytics {
+  id              String   @id @default(cuid())
+  skillId         String
+  
+  // Time period
+  period          AnalyticsPeriod
+  periodStart     DateTime
+  periodEnd       DateTime
+  
+  // Download metrics
+  downloads       Int      @default(0)
+  uniqueUsers     Int      @default(0)
+  
+  // Usage metrics
+  toolInvocations Int      @default(0)
+  avgResponseMs   Int?
+  errorRate       Decimal? @db.Decimal(5, 4) // 0.0000 to 1.0000
+  
+  // Geographic distribution
+  topCountries    Json     @default("[]") // Array of { country, count }
+  
+  // Error breakdown
+  errorBreakdown  Json     @default("[]") // Array of { errorType, count }
+  
+  // Revenue (if paid skill)
+  revenue         Decimal? @db.Decimal(10, 2)
+  transactions    Int      @default(0)
+  
+  // Timestamps
+  calculatedAt    DateTime @default(now())
+  
+  // Relations
+  skill           Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  
+  @@unique([skillId, period, periodStart])
+  @@index([skillId, periodStart])
+}
+
+enum AnalyticsPeriod {
+  HOURLY
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+model SkillEventLog {
+  id              String   @id @default(cuid())
+  skillId         String
+  
+  // Event details
+  eventType       SkillEventType
+  eventData       Json     @default("{}")
+  
+  // Context
+  userId          String?
+  ipAddress       String?
+  userAgent       String?
+  country         String?
+  
+  // Timestamps
+  timestamp       DateTime @default(now())
+  
+  // Relations
+  skill           Skill    @relation(fields: [skillId], references: [id])
+  
+  @@index([skillId, timestamp])
+  @@index([eventType, timestamp])
+}
+
+enum SkillEventType {
+  VIEW              // Skill page viewed
+  DOWNLOAD          // Package downloaded
+  INSTALL           // CLI install command
+  UNINSTALL         // CLI uninstall
+  TOOL_INVOCATION   // Tool was called
+  ERROR             // Error occurred
+  REVIEW            // Review submitted
+  PURCHASE          // Purchase made
+}
+
+// ============================================================================
+// Feature 7: Enterprise Skill Governance
+// ============================================================================
+
+model GovernancePolicy {
+  id              String   @id @default(cuid())
+  organizationId  String
+  
+  // Policy identity
+  name            String
+  description     String?
+  
+  // Policy type
+  policyType      PolicyType
+  
+  // Policy rules (JSON schema for flexibility)
+  rules           Json     // PolicyRules type
+  
+  // Enforcement
+  isActive        Boolean  @default(true)
+  enforcementLevel EnforcementLevel @default(WARN)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  createdById     String?
+  
+  // Relations
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  violations      PolicyViolation[]
+  
+  @@unique([organizationId, name])
+  @@index([organizationId, isActive])
+}
+
+enum PolicyType {
+  SECURITY          // Security requirements
+  LICENSE           // License restrictions
+  CATEGORY          // Allowed categories
+  AUTHOR            // Trusted authors only
+  VERSION           // Version constraints
+  USAGE_LIMIT       // Usage quotas
+  CUSTOM            // Custom rule
+}
+
+enum EnforcementLevel {
+  AUDIT             // Log only
+  WARN              // Warn but allow
+  BLOCK             // Block action
+}
+
+model SkillApprovalRequest {
+  id              String   @id @default(cuid())
+  organizationId  String
+  skillId         String
+  
+  // Requestor
+  requestedById   String
+  requestReason   String?
+  
+  // Status
+  status          ApprovalStatus @default(PENDING)
+  
+  // Reviewer
+  reviewedById    String?
+  reviewNote      String?
+  reviewedAt      DateTime?
+  
+  // Auto-checks
+  policyChecks    Json     @default("[]") // Array of { policyId, passed, message }
+  securityCheck   Boolean?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  expiresAt       DateTime?
+  
+  // Relations
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  
+  @@index([organizationId, status])
+  @@index([skillId])
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  AUTO_APPROVED
+  AUTO_REJECTED
+}
+
+model PolicyViolation {
+  id              String   @id @default(cuid())
+  policyId        String
+  
+  // Context
+  userId          String?
+  skillId         String?
+  action          String   // What action triggered the violation
+  
+  // Details
+  details         Json     // Violation specifics
+  severity        ViolationSeverity
+  
+  // Resolution
+  resolved        Boolean  @default(false)
+  resolvedById    String?
+  resolvedAt      DateTime?
+  resolution      String?
+  
+  // Timestamps
+  timestamp       DateTime @default(now())
+  
+  // Relations
+  policy          GovernancePolicy @relation(fields: [policyId], references: [id])
+  
+  @@index([policyId, timestamp])
+  @@index([resolved])
+}
+
+enum ViolationSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+// ============================================================================
+// Feature 8: Cross-Framework Adapters
+// ============================================================================
+
+model FrameworkAdapter {
+  id              String   @id @default(cuid())
+  skillId         String
+  
+  // Target framework
+  framework       AdapterFramework
+  frameworkVersion String?
+  
+  // Generated adapter
+  adapterCode     String   // Generated wrapper code
+  adapterHash     String   // Hash for cache invalidation
+  
+  // Generation metadata
+  generatedFrom   String   // Source skill version
+  generatedAt     DateTime @default(now())
+  
+  // Validation
+  isValid         Boolean  @default(false)
+  validationErrors Json?
+  
+  // Stats
+  downloadCount   Int      @default(0)
+  
+  // Relations
+  skill           Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  
+  @@unique([skillId, framework])
+  @@index([framework])
+}
+
+enum AdapterFramework {
+  LANGCHAIN
+  CREWAI
+  SEMANTIC_KERNEL
+  AUTOGEN
+  OPENAI_FUNCTIONS
+  MCP
+}
+
+// ============================================================================
+// Feature 9: Skill Versioning Time-Travel
+// ============================================================================
+
+model SkillSnapshot {
+  id              String   @id @default(cuid())
+  skillId         String
+  versionId       String
+  
+  // Snapshot type
+  snapshotType    SnapshotType
+  
+  // Full state capture
+  manifest        Json
+  sourceCode      String?  // Stored in S3, this is the reference
+  sourceCodeUrl   String?
+  dependencies    Json
+  
+  // Metadata
+  description     String?
+  createdById     String?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  
+  // Relations
+  skill           Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  
+  @@index([skillId, createdAt])
+  @@index([versionId])
+}
+
+enum SnapshotType {
+  AUTO            // Automatic snapshot on publish
+  MANUAL          // User-created snapshot
+  PRE_MIGRATION   // Before major migration
+  ROLLBACK_POINT  // Explicit rollback marker
+}
+
+model VersionMigration {
+  id              String   @id @default(cuid())
+  skillId         String
+  
+  // Migration path
+  fromVersion     String
+  toVersion       String
+  
+  // Migration guide
+  migrationGuide  String?  // Markdown guide
+  breakingChanges Json     @default("[]") // Array of breaking changes
+  deprecations    Json     @default("[]") // Array of deprecations
+  
+  // Auto-generated migration code
+  migrationCode   String?
+  
+  // Validation
+  isAutoMigrateable Boolean @default(false)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  
+  // Relations
+  skill           Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  
+  @@unique([skillId, fromVersion, toVersion])
+  @@index([skillId])
+}
+
+// ============================================================================
+// Feature 10: Embedded Skills Marketplace
+// ============================================================================
+
+model EmbeddedMarketplace {
+  id              String   @id @default(cuid())
+  
+  // Owner
+  organizationId  String
+  
+  // Configuration
+  name            String
+  slug            String   @unique
+  description     String?
+  
+  // Branding
+  logoUrl         String?
+  primaryColor    String   @default("#3B82F6")
+  secondaryColor  String   @default("#1F2937")
+  customCss       String?
+  
+  // Domain configuration
+  customDomain    String?  @unique
+  
+  // Content curation
+  featuredSkills  Json     @default("[]") // Array of skill IDs
+  excludedSkills  Json     @default("[]") // Array of skill IDs
+  categoryFilter  Json     @default("[]") // Array of allowed categories
+  
+  // Access control
+  isPublic        Boolean  @default(true)
+  apiKey          String   @unique
+  apiKeyHash      String
+  
+  // Features enabled
+  enableSearch    Boolean  @default(true)
+  enableReviews   Boolean  @default(true)
+  enablePurchase  Boolean  @default(true)
+  
+  // Stats
+  viewCount       Int      @default(0)
+  installCount    Int      @default(0)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  webhooks        MarketplaceWebhook[]
+  
+  @@index([organizationId])
+  @@index([slug])
+}
+
+model EmbeddedMarketplaceEvent {
+  id              String   @id @default(cuid())
+  marketplaceId   String
+  
+  // Event details
+  eventType       EmbeddedEventType
+  skillId         String?
+  userId          String?
+  
+  // Context
+  referrer        String?
+  userAgent       String?
+  
+  // Timestamps
+  timestamp       DateTime @default(now())
+  
+  @@index([marketplaceId, timestamp])
+  @@index([eventType])
+}
+
+enum EmbeddedEventType {
+  PAGE_VIEW
+  SEARCH
+  SKILL_VIEW
+  INSTALL
+  PURCHASE
+}
+
+// ============================================================================
+// Marketplace Webhooks
+// ============================================================================
+
+model MarketplaceWebhook {
+  id              String   @id @default(cuid())
+  marketplaceId   String
+  
+  // Configuration
+  name            String
+  url             String
+  secretHash      String
+  
+  // Event subscriptions
+  events          String[] // Array of event types
+  
+  // Status
+  isActive        Boolean  @default(true)
+  
+  // Metadata
+  description     String?
+  headers         Json     @default("{}") // Custom headers
+  
+  // Stats
+  lastTriggeredAt DateTime?
+  failureCount    Int      @default(0)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  marketplace     EmbeddedMarketplace @relation(fields: [marketplaceId], references: [id], onDelete: Cascade)
+  deliveries      MarketplaceWebhookDelivery[]
+  
+  @@index([marketplaceId])
+  @@index([isActive])
+}
+
+model MarketplaceWebhookDelivery {
+  id            String   @id @default(cuid())
+  webhookId     String
+  
+  // Event details
+  eventType     String
+  payload       Json
+  
+  // Delivery status
+  status        DeliveryStatus @default(PENDING)
+  statusCode    Int?
+  responseBody  String?
+  errorMessage  String?
+  
+  // Timing
+  attemptCount  Int      @default(0)
+  nextRetryAt   DateTime?
+  deliveredAt   DateTime?
+  
+  // Timestamps
+  createdAt     DateTime @default(now())
+  
+  // Relations
+  webhook       MarketplaceWebhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  
+  @@index([webhookId, createdAt])
+  @@index([status, nextRetryAt])
+}
+
+// ============================================================================
+// Custom Platform Adapters
+// ============================================================================
+
+model CustomPlatformAdapter {
+  id              String   @id @default(cuid())
+  
+  // Identity
+  name            String
+  platform        String
+  description     String?
+  version         String   @default("1.0.0")
+  
+  // Code & Configuration
+  adapterCode     String   @db.Text
+  configSchema    Json?    // JSON Schema for configuration
+  
+  // Authentication
+  authType        AdapterAuthType @default(NONE)
+  authConfigSchema Json?   // JSON Schema for auth config
+  
+  // Visibility
+  isPublic        Boolean  @default(false)
+  authorId        String?
+  
+  // Stats
+  downloadCount   Int      @default(0)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([platform])
+  @@index([authorId])
+  @@index([isPublic])
+}
+
+enum AdapterAuthType {
+  NONE
+  API_KEY
+  OAUTH2
+  BASIC
+  CUSTOM
+}
+
+// ============================================================================
+// MCP (Model Context Protocol) Support
+// ============================================================================
+
+model MCPServerInstance {
+  id              String   @id @default(cuid())
+  name            String
+  version         String
+  transport       MCPTransport
+  status          MCPServerStatus @default(STOPPED)
+  
+  // Configuration
+  skillIds        String[] @default([])
+  instructions    String?
+  capabilities    Json     @default("{}")
+  
+  // Runtime
+  startedAt       DateTime?
+  stoppedAt       DateTime?
+  lastHealthCheck DateTime?
+  errorMessage    String?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([status])
+  @@index([name])
+}
+
+model ExternalMCPServer {
+  id              String   @id @default(cuid())
+  name            String
+  url             String   @unique
+  transport       MCPTransport
+  status          ExternalMCPStatus @default(DISCONNECTED)
+  
+  // Capabilities discovered from server
+  capabilities    Json     @default("{}")
+  
+  // Discovered tools/resources/prompts counts
+  toolsCount      Int      @default(0)
+  resourcesCount  Int      @default(0)
+  promptsCount    Int      @default(0)
+  
+  // Connection health
+  lastSyncedAt    DateTime?
+  lastErrorAt     DateTime?
+  errorMessage    String?
+  retryCount      Int      @default(0)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  toolMappings    MCPToolMapping[]
+  
+  @@index([status])
+  @@index([url])
+}
+
+model MCPToolMapping {
+  id              String   @id @default(cuid())
+  externalServerId String
+  
+  // Tool information
+  toolName        String
+  description     String
+  inputSchema     Json
+  
+  // Mapping to SkillForge skill (if imported)
+  mappedSkillId   String?
+  
+  // Usage tracking
+  callCount       Int      @default(0)
+  lastCalledAt    DateTime?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  externalServer  ExternalMCPServer @relation(fields: [externalServerId], references: [id], onDelete: Cascade)
+  
+  @@unique([externalServerId, toolName])
+  @@index([externalServerId])
+  @@index([mappedSkillId])
+}
+
+model MCPExecutionLog {
+  id              String   @id @default(cuid())
+  serverId        String?  // Internal or external server ID
+  serverType      MCPServerType
+  
+  // Execution details
+  method          String   // tools/call, resources/read, prompts/get
+  toolName        String?
+  resourceUri     String?
+  promptName      String?
+  
+  // Request/Response
+  requestParams   Json     @default("{}")
+  responseContent Json     @default("{}")
+  isError         Boolean  @default(false)
+  errorMessage    String?
+  
+  // Timing
+  durationMs      Int
+  
+  // Context
+  sessionId       String?
+  userId          String?
+  
+  // Timestamp
+  timestamp       DateTime @default(now())
+  
+  @@index([serverId, timestamp])
+  @@index([method, timestamp])
+  @@index([isError, timestamp])
+}
+
+enum MCPTransport {
+  STDIO
+  HTTP
+  WEBSOCKET
+}
+
+enum MCPServerStatus {
+  STARTING
+  RUNNING
+  STOPPING
+  STOPPED
+  ERROR
+}
+
+enum ExternalMCPStatus {
+  CONNECTED
+  DISCONNECTED
+  ERROR
+  SYNCING
+}
+
+enum MCPServerType {
+  INTERNAL
+  EXTERNAL
+}
+
+// ============================================================================
+// Visual Skill Builder
+// ============================================================================
+
+model VisualSkillDefinition {
+  id              String   @id @default(cuid())
+  userId          String
+  
+  // Skill metadata
+  name            String
+  description     String?
+  
+  // Visual definition
+  nodes           Json     @default("[]")
+  connections     Json     @default("[]")
+  config          Json     @default("{}")
+  
+  // Published skill reference
+  publishedSkillId String?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([userId])
+  @@index([publishedSkillId])
 }
