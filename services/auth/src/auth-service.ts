@@ -7,6 +7,7 @@ import { Errors } from '@skillforge/shared/errors';
 import { generateTokenPair, verifyAccessToken, verifyRefreshToken } from './jwt';
 import { verifyApiKey } from './api-keys';
 import { exchangeCodeForToken, getGitHubUser } from './github-oauth';
+import { toAuthUser } from './mappers';
 import type { AuthUser, TokenPair } from './types';
 
 const logger = createChildLogger('auth-service');
@@ -58,14 +59,7 @@ export class AuthService {
 
     logger.info({ userId: user.id, username }, 'User registered');
 
-    const authUser: AuthUser = {
-      id: user.id,
-      email: user.email,
-      username: user.username,
-      displayName: user.displayName,
-      avatarUrl: user.avatarUrl || undefined,
-    };
-
+    const authUser = toAuthUser(user);
     const tokens = generateTokenPair(authUser);
 
     return { user: authUser, tokens };
@@ -95,14 +89,7 @@ export class AuthService {
 
     logger.info({ userId: user.id }, 'User logged in');
 
-    const authUser: AuthUser = {
-      id: user.id,
-      email: user.email,
-      username: user.username,
-      displayName: user.displayName,
-      avatarUrl: user.avatarUrl || undefined,
-    };
-
+    const authUser = toAuthUser(user);
     const tokens = generateTokenPair(authUser);
 
     return { user: authUser, tokens };
@@ -172,15 +159,7 @@ export class AuthService {
       logger.info({ userId: user.id }, 'User logged in via GitHub');
     }
 
-    const authUser: AuthUser = {
-      id: user.id,
-      email: user.email,
-      username: user.username,
-      displayName: user.displayName,
-      avatarUrl: user.avatarUrl || undefined,
-      githubId: user.githubId || undefined,
-    };
-
+    const authUser = toAuthUser(user);
     const tokens = generateTokenPair(authUser);
 
     return { user: authUser, tokens, isNewUser };
@@ -197,15 +176,7 @@ export class AuthService {
       throw Errors.unauthorized('User not found');
     }
 
-    const authUser: AuthUser = {
-      id: user.id,
-      email: user.email,
-      username: user.username,
-      displayName: user.displayName,
-      avatarUrl: user.avatarUrl || undefined,
-    };
-
-    return generateTokenPair(authUser);
+    return generateTokenPair(toAuthUser(user));
   }
 
   async verifyToken(token: string): Promise<AuthUser> {
@@ -219,13 +190,7 @@ export class AuthService {
       throw Errors.unauthorized('User not found');
     }
 
-    return {
-      id: user.id,
-      email: user.email,
-      username: user.username,
-      displayName: user.displayName,
-      avatarUrl: user.avatarUrl || undefined,
-    };
+    return toAuthUser(user);
   }
 
   async verifyApiKeyAuth(key: string): Promise<AuthUser> {
@@ -239,13 +204,7 @@ export class AuthService {
       throw Errors.unauthorized('User not found');
     }
 
-    return {
-      id: user.id,
-      email: user.email,
-      username: user.username,
-      displayName: user.displayName,
-      avatarUrl: user.avatarUrl || undefined,
-    };
+    return toAuthUser(user);
   }
 
   async getUserById(userId: string): Promise<AuthUser | null> {
@@ -257,13 +216,7 @@ export class AuthService {
       return null;
     }
 
-    return {
-      id: user.id,
-      email: user.email,
-      username: user.username,
-      displayName: user.displayName,
-      avatarUrl: user.avatarUrl || undefined,
-    };
+    return toAuthUser(user);
   }
 }
 

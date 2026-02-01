@@ -1,4 +1,5 @@
 import { SkillCategory, PricingType, BillingPeriod, SecurityStatus, VerificationStatus } from '@prisma/client';
+import type { PaginationMeta, PaginationOptions } from '@skillforge/shared';
 
 export interface SkillManifest {
   name: string;
@@ -39,9 +40,7 @@ export interface ToolDefinition {
   };
 }
 
-export interface SkillListOptions {
-  page?: number;
-  limit?: number;
+export interface SkillListOptions extends PaginationOptions {
   category?: SkillCategory;
   sort?: 'downloads' | 'rating' | 'newest' | 'name';
   includePrivate?: boolean;
@@ -51,12 +50,7 @@ export interface SkillListOptions {
 
 export interface SkillListResult {
   skills: SkillSummary[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
+  pagination: PaginationMeta;
 }
 
 export interface SkillSummary {
@@ -87,6 +81,7 @@ export interface SkillSummary {
 }
 
 export interface SkillDetail extends SkillSummary {
+  authorId: string;
   longDescription?: string;
   readme?: string;
   keywords: string[];
@@ -95,6 +90,8 @@ export interface SkillDetail extends SkillSummary {
   repository?: string;
   documentation?: string;
   homepage?: string;
+  isDeprecated: boolean;
+  deprecationMessage?: string;
   versions: VersionSummary[];
   latestVersion: VersionDetail;
 }

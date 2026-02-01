@@ -3,6 +3,7 @@ import { MeiliSearch, Index } from 'meilisearch';
 import { prisma } from '@skillforge/database';
 import { createChildLogger } from '@skillforge/shared/logger';
 import { Errors } from '@skillforge/shared/errors';
+import { getSearchConfig } from '@skillforge/shared/config';
 
 import type { SearchQuery, SearchResponse, SearchResult, SkillDocument } from './types';
 
@@ -15,10 +16,12 @@ export class SearchService {
   private skillsIndex: Index<SkillDocument>;
 
   constructor() {
-    const host = process.env.MEILISEARCH_URL || 'http://localhost:7700';
-    const apiKey = process.env.MEILISEARCH_API_KEY;
+    const config = getSearchConfig();
 
-    this.client = new MeiliSearch({ host, apiKey });
+    this.client = new MeiliSearch({ 
+      host: config.MEILISEARCH_URL, 
+      apiKey: config.MEILISEARCH_API_KEY,
+    });
     this.skillsIndex = this.client.index(SKILLS_INDEX);
   }
 

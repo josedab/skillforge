@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@skillforge/database';
 import { createChildLogger } from '@skillforge/shared/logger';
 import { Errors } from '@skillforge/shared/errors';
+import { parsePagination, createPaginationMeta } from '@skillforge/shared';
 
 import { parseSkillName, validateManifest } from './manifest';
 import { resolveVersion, isVersionNewer } from './version-resolver';
@@ -22,14 +23,14 @@ const logger = createChildLogger('registry-service');
 export class RegistryService {
   async listSkills(options: SkillListOptions = {}): Promise<SkillListResult> {
     const {
-      page = 1,
-      limit = 20,
       category,
       sort = 'downloads',
       includePrivate = false,
       authorId,
       organizationId,
     } = options;
+
+    const { skip, take, page, limit } = parsePagination(options);
 
     const where: Prisma.SkillWhereInput = {
       publishedAt: { not: null },
@@ -71,8 +72,8 @@ export class RegistryService {
       prisma.skill.findMany({
         where,
         orderBy,
-        skip: (page - 1) * limit,
-        take: limit,
+        skip,
+        take,
         include: {
           author: {
             select: { username: true, displayName: true, avatarUrl: true },
@@ -119,12 +120,7 @@ export class RegistryService {
 
     return {
       skills: skillSummaries,
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
+      pagination: createPaginationMeta(page, limit, total),
     };
   }
 
@@ -171,6 +167,7 @@ export class RegistryService {
       id: skill.id,
       name: skill.name,
       description: skill.description,
+      authorId: skill.authorId,
       longDescription: skill.longDescription || undefined,
       readme: skill.readme || undefined,
       version: latestVersion.version,
@@ -195,6 +192,8 @@ export class RegistryService {
       securityStatus: skill.securityStatus,
       verificationStatus: skill.verificationStatus,
       isPrivate: skill.isPrivate,
+      isDeprecated: skill.isDeprecated,
+      deprecationMessage: skill.deprecationMessage || undefined,
       license: skill.license,
       repository: skill.repository || undefined,
       documentation: skill.documentation || undefined,
@@ -522,6 +521,111 @@ export class RegistryService {
     }
 
     return false;
+  }
+
+  async updateSkill(name: string, updates: {
+    isDeprecated?: boolean;
+    deprecationMessage?: string | null;
+  }): Promise<{ name: string; isDeprecated: boolean; deprecationMessage: string | null }> {
+    const skill = await prisma.skill.update({
+      where: { name },
+      data: updates,
+    });
+
+    return {
+      name: skill.name,
+      isDeprecated: skill.isDeprecated,
+      deprecationMessage: skill.deprecationMessage,
+    };
+  }
+
+  async deprecateVersion(
+    name: string,
+    version: string,
+    options: { message?: string; recommendedVersion?: string }
+  ): Promise<{ version: string; deprecatedAt: Date; deprecationMessage?: string }> {
+    const skill = await prisma.skill.findUnique({
+      where: { name },
+      include: {
+        versions: { where: { version } },
+      },
+    });
+
+    if (!skill || skill.versions.length === 0) {
+      throw Errors.versionNotFound(name, version);
+    }
+
+    let deprecationMessage = options.message || 'This version has been deprecated.';
+    if (options.recommendedVersion) {
+      deprecationMessage += ` Upgrade to version ${options.recommendedVersion}.`;
+    }
+
+    const updated = await prisma.skillVersion.update({
+      where: {
+        skillId_version: {
+          skillId: skill.id,
+          version,
+        },
+      },
+      data: {
+        deprecatedAt: new Date(),
+        deprecationMessage,
+      },
+    });
+
+    return {
+      version: updated.version,
+      deprecatedAt: updated.deprecatedAt!,
+      deprecationMessage: updated.deprecationMessage || undefined,
+    };
+  }
+
+  async findSimilarSkills(name: string, limit: number = 5): Promise<Array<{
+    name: string;
+    description: string;
+    downloadCount: number;
+    avgRating: number | null;
+  }>> {
+    const skill = await prisma.skill.findUnique({
+      where: { name },
+    });
+
+    if (!skill) {
+      return [];
+    }
+
+    // Find skills in the same category with similar keywords
+    const similarSkills = await prisma.skill.findMany({
+      where: {
+        AND: [
+          { name: { not: name } },
+          { isPrivate: false },
+          { isDeprecated: false },
+          { publishedAt: { not: null } },
+          {
+            OR: [
+              { category: skill.category },
+              { keywords: { hasSome: skill.keywords } },
+            ],
+          },
+        ],
+      },
+      orderBy: { downloadCount: 'desc' },
+      take: limit,
+      select: {
+        name: true,
+        description: true,
+        downloadCount: true,
+        avgRating: true,
+      },
+    });
+
+    return similarSkills.map(s => ({
+      name: s.name,
+      description: s.description,
+      downloadCount: s.downloadCount,
+      avgRating: s.avgRating ? Number(s.avgRating) : null,
+    }));
   }
 }
 
