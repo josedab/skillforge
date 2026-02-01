@@ -1,38 +1,47 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { SkillCard } from '@/components/skill-card';
+import { useSkills, useSearchSkills } from '@/lib/hooks';
+import { categoryDisplayNames } from '@/lib/types';
+import type { SkillSummary, SkillCategory } from '@/lib/types';
 
-// Mock data - in production this would come from API
-const ALL_SKILLS = [
+// Fallback data when API is unavailable
+const FALLBACK_SKILLS: SkillSummary[] = [
   {
+    id: '1',
     name: '@skillforge/github',
     description: 'GitHub integration for Copilot agents - access repositories, issues, PRs, and more',
     version: '1.0.0',
     author: 'SkillForge',
-    category: 'Integrations',
+    authorUsername: 'skillforge',
+    category: 'INTEGRATIONS',
     downloads: 12453,
     rating: 4.9,
     isFree: true,
     isVerified: true,
   },
   {
+    id: '2',
     name: '@skillforge/slack',
     description: 'Slack integration for sending messages, reading channels, and managing workflows',
     version: '1.0.0',
     author: 'SkillForge',
-    category: 'Integrations',
+    authorUsername: 'skillforge',
+    category: 'INTEGRATIONS',
     downloads: 8921,
     rating: 4.8,
     isFree: true,
     isVerified: true,
   },
   {
+    id: '3',
     name: '@acme/jira-integration',
     description: 'Complete Jira integration with JQL search, issue management, and sprint tracking',
     version: '2.3.1',
     author: 'Acme Corp',
-    category: 'Integrations',
+    authorUsername: 'acme',
+    category: 'INTEGRATIONS',
     downloads: 5234,
     rating: 4.7,
     price: 29.99,
@@ -40,33 +49,39 @@ const ALL_SKILLS = [
     isVerified: true,
   },
   {
+    id: '4',
     name: '@skillforge/code-review',
     description: 'AI-powered code review assistant - analyze PRs, suggest improvements',
     version: '1.2.0',
     author: 'SkillForge',
-    category: 'Analysis',
+    authorUsername: 'skillforge',
+    category: 'ANALYSIS',
     downloads: 7832,
     rating: 4.6,
     isFree: true,
     isVerified: true,
   },
   {
+    id: '5',
     name: '@skillforge/test-generator',
     description: 'Generate unit tests automatically for your codebase with support for Jest, Vitest, and pytest',
     version: '1.0.0',
     author: 'SkillForge',
-    category: 'Testing',
+    authorUsername: 'skillforge',
+    category: 'TESTING',
     downloads: 4521,
     rating: 4.5,
     isFree: true,
     isVerified: true,
   },
   {
+    id: '6',
     name: '@devtools/postgres-assistant',
     description: 'Query and manage PostgreSQL databases with natural language commands',
     version: '1.1.2',
     author: 'DevTools Inc',
-    category: 'Data',
+    authorUsername: 'devtools',
+    category: 'DATA',
     downloads: 3892,
     rating: 4.4,
     price: 19.99,
@@ -74,22 +89,26 @@ const ALL_SKILLS = [
     isVerified: true,
   },
   {
+    id: '7',
     name: '@skillforge/docker-helper',
     description: 'Docker container management - build, run, and debug containers',
     version: '2.0.0',
     author: 'SkillForge',
-    category: 'DevOps',
+    authorUsername: 'skillforge',
+    category: 'DEVOPS',
     downloads: 6234,
     rating: 4.8,
     isFree: true,
     isVerified: true,
   },
   {
+    id: '8',
     name: '@securityfirst/vuln-scanner',
     description: 'Security vulnerability scanner for detecting OWASP Top 10 issues',
     version: '1.0.3',
     author: 'Security First',
-    category: 'Security',
+    authorUsername: 'securityfirst',
+    category: 'SECURITY',
     downloads: 2891,
     rating: 4.7,
     price: 49.99,
@@ -117,33 +136,88 @@ export default function SkillsPage() {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [sortBy, setSortBy] = useState<SortOption>('downloads');
   const [priceFilter, setPriceFilter] = useState<'all' | 'free' | 'paid'>('all');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
 
-  // Filter and sort skills
-  const filteredSkills = ALL_SKILLS.filter((skill) => {
-    const matchesSearch =
-      skill.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      skill.description.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesCategory =
-      selectedCategory === 'All' || skill.category === selectedCategory;
-    const matchesPrice =
-      priceFilter === 'all' ||
-      (priceFilter === 'free' && skill.isFree) ||
-      (priceFilter === 'paid' && !skill.isFree);
+  // Debounce search query
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(searchQuery), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-    return matchesSearch && matchesCategory && matchesPrice;
-  }).sort((a, b) => {
-    switch (sortBy) {
-      case 'downloads':
-        return b.downloads - a.downloads;
-      case 'rating':
-        return b.rating - a.rating;
-      case 'name':
-        return a.name.localeCompare(b.name);
-      case 'newest':
-      default:
-        return 0;
-    }
+  // Use search API when there's a query, otherwise use list API
+  const shouldSearch = debouncedQuery.length > 0;
+  
+  const skillsResult = useSkills({
+    category: selectedCategory,
+    sort: sortBy,
+    limit: 50,
   });
+  
+  const searchResult = useSearchSkills({
+    q: debouncedQuery || '*',
+    category: selectedCategory,
+    priceType: priceFilter,
+    sort: sortBy === 'downloads' ? 'downloads' : sortBy === 'rating' ? 'rating' : 'relevance',
+  });
+
+  // Determine which data to show
+  const isLoading = shouldSearch ? searchResult.loading : skillsResult.loading;
+  const apiError = shouldSearch ? searchResult.error : skillsResult.error;
+  
+  // Get skills from API or fallback
+  const apiSkills = useMemo(() => {
+    if (shouldSearch && searchResult.data) {
+      return searchResult.data.results;
+    }
+    if (!shouldSearch && skillsResult.data) {
+      return skillsResult.data.skills;
+    }
+    return null;
+  }, [shouldSearch, searchResult.data, skillsResult.data]);
+
+  // Apply local filtering when using fallback data
+  const displaySkills = useMemo(() => {
+    const skills = apiSkills || FALLBACK_SKILLS;
+    
+    // If using API data with search, filtering is done server-side
+    if (apiSkills && shouldSearch) {
+      return skills;
+    }
+    
+    // Local filtering for fallback data or list endpoint
+    return skills.filter((skill) => {
+      const matchesSearch = !searchQuery || 
+        skill.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        skill.description.toLowerCase().includes(searchQuery.toLowerCase());
+      
+      const categoryKey = selectedCategory.toUpperCase().replace(' ', '_') as SkillCategory;
+      const matchesCategory = selectedCategory === 'All' || skill.category === categoryKey;
+      
+      const matchesPrice =
+        priceFilter === 'all' ||
+        (priceFilter === 'free' && skill.isFree) ||
+        (priceFilter === 'paid' && !skill.isFree);
+
+      return matchesSearch && matchesCategory && matchesPrice;
+    }).sort((a, b) => {
+      switch (sortBy) {
+        case 'downloads':
+          return b.downloads - a.downloads;
+        case 'rating':
+          return (b.rating || 0) - (a.rating || 0);
+        case 'name':
+          return a.name.localeCompare(b.name);
+        case 'newest':
+        default:
+          return 0;
+      }
+    });
+  }, [apiSkills, searchQuery, selectedCategory, priceFilter, sortBy, shouldSearch]);
+
+  // Convert category for display
+  const formatCategory = (cat: string) => {
+    return categoryDisplayNames[cat as SkillCategory] || cat;
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
@@ -151,7 +225,8 @@ export default function SkillsPage() {
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900 mb-2">Browse Skills</h1>
         <p className="text-gray-600">
-          Discover {ALL_SKILLS.length}+ skills to extend your Copilot agents
+          Discover {displaySkills.length}+ skills to extend your Copilot agents
+          {apiError && <span className="text-amber-600 ml-2">(showing cached data)</span>}
         </p>
       </div>
 
@@ -207,16 +282,47 @@ export default function SkillsPage() {
 
       {/* Results Count */}
       <div className="mb-6 text-sm text-gray-600">
-        Showing {filteredSkills.length} skill{filteredSkills.length !== 1 ? 's' : ''}
-        {selectedCategory !== 'All' && ` in ${selectedCategory}`}
-        {priceFilter !== 'all' && ` (${priceFilter})`}
+        {isLoading ? (
+          <span className="animate-pulse">Loading...</span>
+        ) : (
+          <>
+            Showing {displaySkills.length} skill{displaySkills.length !== 1 ? 's' : ''}
+            {selectedCategory !== 'All' && ` in ${selectedCategory}`}
+            {priceFilter !== 'all' && ` (${priceFilter})`}
+          </>
+        )}
       </div>
 
       {/* Skills Grid */}
-      {filteredSkills.length > 0 ? (
+      {isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {filteredSkills.map((skill) => (
-            <SkillCard key={skill.name} skill={skill} />
+          {[...Array(8)].map((_, i) => (
+            <div key={i} className="bg-white rounded-lg border border-gray-200 p-6 animate-pulse">
+              <div className="h-6 bg-gray-200 rounded mb-2"></div>
+              <div className="h-4 bg-gray-200 rounded w-2/3 mb-4"></div>
+              <div className="h-16 bg-gray-200 rounded mb-4"></div>
+              <div className="h-4 bg-gray-200 rounded w-1/2"></div>
+            </div>
+          ))}
+        </div>
+      ) : displaySkills.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          {displaySkills.map((skill) => (
+            <SkillCard 
+              key={skill.id || skill.name} 
+              skill={{
+                name: skill.name,
+                description: skill.description,
+                version: skill.version,
+                author: skill.author,
+                category: formatCategory(skill.category),
+                downloads: skill.downloads,
+                rating: skill.rating || 0,
+                isFree: skill.isFree,
+                isVerified: skill.isVerified,
+                price: skill.price,
+              }} 
+            />
           ))}
         </div>
       ) : (
