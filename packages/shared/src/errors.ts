@@ -9,6 +9,8 @@ export type ErrorCode =
   | 'VALIDATION_ERROR'
   | 'INVALID_INPUT'
   | 'MISSING_REQUIRED_FIELD'
+  // Configuration
+  | 'CONFIG_ERROR'
   // Resources
   | 'NOT_FOUND'
   | 'SKILL_NOT_FOUND'
@@ -31,6 +33,8 @@ export type ErrorCode =
   // Security
   | 'SECURITY_SCAN_FAILED'
   | 'MALICIOUS_CONTENT'
+  // External Services
+  | 'EXTERNAL_SERVICE_ERROR'
   // Server
   | 'INTERNAL_ERROR'
   | 'SERVICE_UNAVAILABLE'
@@ -157,6 +161,14 @@ export const Errors = {
   // 503 Service Unavailable
   serviceUnavailable: (service: string) =>
     new AppError(`Service unavailable: ${service}`, 'SERVICE_UNAVAILABLE', 503, { service }),
+
+  // Configuration errors (500 - indicates misconfiguration)
+  config: (message: string) =>
+    new AppError(message, 'CONFIG_ERROR', 500, undefined, false),
+
+  // External service errors (502 Bad Gateway)
+  external: (message: string, details?: ErrorDetails) =>
+    new AppError(message, 'EXTERNAL_SERVICE_ERROR', 502, details),
 };
 
 // Type guard for AppError
