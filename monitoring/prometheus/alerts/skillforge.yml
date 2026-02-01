@@ -1,0 +1,101 @@
+groups:
+  - name: skillforge-alerts
+    rules:
+      # High error rate
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m])) 
+          / sum(rate(http_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: High error rate detected
+          description: "Error rate is {{ $value | humanizePercentage }} over the last 5 minutes"
+
+      # High latency
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le)) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: High API latency
+          description: "95th percentile latency is {{ $value | humanizeDuration }}"
+
+      # API down
+      - alert: APIDown
+        expr: up{job="skillforge-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: SkillForge API is down
+          description: "API instance {{ $labels.instance }} has been down for more than 1 minute"
+
+      # High memory usage
+      - alert: HighMemoryUsage
+        expr: |
+          nodejs_heap_size_bytes{type="used"} / nodejs_heap_size_bytes{type="total"} > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: High memory usage
+          description: "Memory usage is {{ $value | humanizePercentage }}"
+
+      # Low disk space (if node-exporter is configured)
+      - alert: LowDiskSpace
+        expr: |
+          (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Low disk space
+          description: "Disk space is below 10%"
+
+      # Database connection issues
+      - alert: DatabaseConnectionErrors
+        expr: |
+          rate(skillforge_errors_total{type="database"}[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Database connection errors
+          description: "Database errors detected at {{ $value }} per second"
+
+      # AI generation failures
+      - alert: AIGenerationFailures
+        expr: |
+          rate(skillforge_errors_total{type="ai_generation"}[5m]) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: AI generation failures
+          description: "AI generation errors detected at {{ $value }} per second"
+
+      # Pod restarts
+      - alert: PodRestarts
+        expr: |
+          increase(kube_pod_container_status_restarts_total{namespace="skillforge"}[1h]) > 3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Pod restarts detected
+          description: "Pod {{ $labels.pod }} has restarted {{ $value }} times in the last hour"
+
+      # Skill execution timeouts
+      - alert: SkillExecutionTimeouts
+        expr: |
+          rate(skillforge_errors_total{type="timeout"}[5m]) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Skill execution timeouts
+          description: "Skill execution timeouts at {{ $value }} per second"

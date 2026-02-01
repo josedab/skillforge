@@ -1,0 +1,149 @@
+{
+  "name": "skillforge-vscode",
+  "displayName": "SkillForge",
+  "description": "Browse, search, and install GitHub Copilot Skills from VS Code",
+  "version": "1.0.0",
+  "publisher": "skillforge",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/skillforge/skillforge-vscode"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Extension Packs"
+  ],
+  "keywords": [
+    "skillforge",
+    "copilot",
+    "skills",
+    "ai",
+    "mcp"
+  ],
+  "activationEvents": [
+    "onView:skillforge-explorer",
+    "onCommand:skillforge.search"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "skillforge.search",
+        "title": "SkillForge: Search Skills"
+      },
+      {
+        "command": "skillforge.install",
+        "title": "SkillForge: Install Skill"
+      },
+      {
+        "command": "skillforge.refresh",
+        "title": "SkillForge: Refresh",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "skillforge.viewSkill",
+        "title": "View Skill Details"
+      },
+      {
+        "command": "skillforge.openDocs",
+        "title": "Open Documentation"
+      },
+      {
+        "command": "skillforge.login",
+        "title": "SkillForge: Login"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "skillforge",
+          "title": "SkillForge",
+          "icon": "resources/skillforge-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "skillforge": [
+        {
+          "id": "skillforge-explorer",
+          "name": "Skills Explorer"
+        },
+        {
+          "id": "skillforge-installed",
+          "name": "Installed Skills"
+        },
+        {
+          "id": "skillforge-trending",
+          "name": "Trending"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "skillforge.refresh",
+          "when": "view == skillforge-explorer",
+          "group": "navigation"
+        },
+        {
+          "command": "skillforge.search",
+          "when": "view == skillforge-explorer",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "skillforge.install",
+          "when": "view == skillforge-explorer && viewItem == skill",
+          "group": "inline"
+        },
+        {
+          "command": "skillforge.viewSkill",
+          "when": "viewItem == skill"
+        },
+        {
+          "command": "skillforge.openDocs",
+          "when": "viewItem == skill"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "SkillForge",
+      "properties": {
+        "skillforge.apiUrl": {
+          "type": "string",
+          "default": "https://api.skillforge.dev/api/v1",
+          "description": "SkillForge API URL"
+        },
+        "skillforge.autoRefresh": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically refresh skill lists"
+        },
+        "skillforge.showNotifications": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show notifications for skill updates"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile",
+    "test": "node ./out/test/runTest.js",
+    "package": "vsce package",
+    "publish": "vsce publish"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/test-electron": "^2.3.8",
+    "typescript": "^5.0.0",
+    "@vscode/vsce": "^2.22.0"
+  }
+}

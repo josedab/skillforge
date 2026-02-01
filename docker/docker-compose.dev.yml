@@ -1,7 +1,9 @@
-# Development overrides - use with: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up
+# Development Docker Compose for SkillForge
+# Usage: docker compose -f docker/docker-compose.yml -f docker/docker-compose.dev.yml up -d
 version: '3.8'
 
 services:
+  # Infrastructure services from base docker-compose.yml
   postgres:
     ports:
       - "5432:5432"
@@ -9,3 +11,75 @@ services:
   redis:
     ports:
       - "6379:6379"
+
+  meilisearch:
+    ports:
+      - "7700:7700"
+
+  minio:
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+
+  # Development API service (hot reload via mounted volumes)
+  api-dev:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api
+      target: deps
+    container_name: skillforge-api-dev
+    working_dir: /app
+    command: npm run dev --workspace=apps/api
+    volumes:
+      - ../:/app
+      - /app/node_modules
+      - /app/apps/api/node_modules
+    ports:
+      - "4000:4000"
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://skillforge:skillforge_dev@postgres:5432/skillforge?schema=public
+      REDIS_URL: redis://redis:6379
+      MEILISEARCH_URL: http://meilisearch:7700
+      MEILISEARCH_API_KEY: skillforge_dev_key
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: skillforge-packages
+      S3_ACCESS_KEY: skillforge
+      S3_SECRET_KEY: skillforge_dev
+      JWT_SECRET: dev-secret-change-in-production
+      API_PORT: 4000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
+  # Development Web service
+  web-dev:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+      target: deps
+    container_name: skillforge-web-dev
+    working_dir: /app
+    command: npm run dev --workspace=apps/web
+    volumes:
+      - ../:/app
+      - /app/node_modules
+      - /app/apps/web/node_modules
+      - /app/apps/web/.next
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: development
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+    depends_on:
+      - api-dev
+
+networks:
+  default:
+    name: skillforge-network

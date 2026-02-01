@@ -12,6 +12,10 @@ SkillForge is a marketplace and development platform for GitHub Copilot Agent Sk
 - **💰 Monetize** - Earn revenue from paid skills (70% creator share)
 - **🔒 Secure** - All skills are security scanned and verified
 - **🏢 Enterprise** - Private skills, SSO, compliance features
+- **🤖 AI Generation** - Generate skills from natural language descriptions
+- **🔄 Real-time Collaboration** - Edit skills together with WebSocket support
+- **🛡️ Sandbox Execution** - Run skills safely in isolated environments
+- **📊 Analytics** - Track skill usage, downloads, and revenue
 
 ## Quick Start
 
@@ -62,14 +66,21 @@ skillforge/
 │   ├── shared/       # Shared utilities
 │   └── tsconfig/     # TypeScript configs
 ├── services/
-│   ├── auth/         # Authentication service
-│   ├── publisher/    # Skill publishing workflow
-│   ├── registry/     # Skill registry
-│   ├── search/       # Meilisearch integration
-│   ├── security/     # Security scanning
-│   └── storage/      # S3 storage
-└── skills/
-    └── github/       # Example GitHub skill
+│   ├── ai-generation/ # AI-powered skill generation
+│   ├── analytics/     # Usage and revenue analytics
+│   ├── auth/          # Authentication service
+│   ├── collaboration/ # Real-time collaboration
+│   ├── governance/    # Policy and compliance
+│   ├── playground/    # Sandbox execution
+│   ├── publisher/     # Skill publishing workflow
+│   ├── registry/      # Skill registry
+│   ├── search/        # Meilisearch integration
+│   ├── security/      # Security scanning
+│   ├── storage/       # S3 storage
+│   └── trust-score/   # Trust score calculation
+├── skills/
+│   └── github/       # Example GitHub skill
+└── docs/             # Documentation
 ```
 
 ## Development
@@ -136,7 +147,11 @@ npm run build
 ### Testing
 
 ```bash
+# Run all unit tests
 npm run test
+
+# Run integration tests
+npm run test:integration
 ```
 
 ### Type Checking
@@ -278,6 +293,20 @@ skillforge publish
 | `S3_SECRET_KEY` | S3 secret key | - |
 | `GITHUB_CLIENT_ID` | GitHub OAuth client ID | - |
 | `GITHUB_CLIENT_SECRET` | GitHub OAuth client secret | - |
+| `OPENAI_API_KEY` | OpenAI API key (for AI generation) | - |
+| `ANTHROPIC_API_KEY` | Anthropic API key (for AI generation) | - |
+
+## Documentation
+
+- [API Reference](docs/api-reference.md) - Complete REST API documentation
+- [Deployment Guide](docs/deployment.md) - Production deployment instructions
+- [AI Providers](docs/ai-providers.md) - Configure AI providers for skill generation
+- [Sandbox Runtime](docs/sandbox-runtime.md) - Secure skill execution environments
+- [Visual Builder](docs/visual-builder.md) - No-code skill creation
+- [Collaboration](docs/collaboration.md) - Real-time collaborative editing
+- [MCP Protocol](docs/mcp-protocol.md) - Model Context Protocol integration
+- [Admin UI](docs/admin-ui.md) - Trust score and certification management
+- [Monitoring](docs/monitoring.md) - Observability and alerting
 
 ## Contributing
 

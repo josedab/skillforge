@@ -1,0 +1,40 @@
+# Base Node.js image
+FROM node:20-alpine AS base
+WORKDIR /app
+RUN apk add --no-cache libc6-compat
+
+# Install dependencies
+FROM base AS deps
+COPY package*.json ./
+COPY apps/api/package*.json ./apps/api/
+COPY packages/database/package*.json ./packages/database/
+COPY packages/shared/package*.json ./packages/shared/
+COPY services/*/package*.json ./services/
+RUN npm ci --ignore-scripts
+
+# Build stage
+FROM base AS builder
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+RUN npm run build -- --filter=@skillforge/api
+
+# Production stage
+FROM base AS runner
+ENV NODE_ENV=production
+
+RUN addgroup --system --gid 1001 nodejs
+RUN adduser --system --uid 1001 skillforge
+
+COPY --from=builder /app/apps/api/dist ./apps/api/dist
+COPY --from=builder /app/apps/api/package.json ./apps/api/
+COPY --from=builder /app/packages ./packages
+COPY --from=builder /app/services ./services
+COPY --from=builder /app/node_modules ./node_modules
+
+USER skillforge
+
+EXPOSE 4000
+
+ENV API_PORT=4000
+
+CMD ["node", "apps/api/dist/index.js"]
