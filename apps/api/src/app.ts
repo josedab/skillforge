@@ -8,6 +8,7 @@ import swaggerUi from '@fastify/swagger-ui';
 import { createLogger } from '@skillforge/shared/logger';
 import { getApiConfig } from '@skillforge/shared/config';
 import metricsPlugin from './plugins/metrics';
+import websocketPlugin from './plugins/websocket';
 import { errorHandler } from './middleware/error-handler';
 import { healthRoutes } from './routes/health';
 import { skillRoutes } from './routes/skills';
@@ -42,6 +43,18 @@ import { embeddedRoutes } from './routes/embedded';
 import { mcpRoutes } from './routes/mcp';
 import { visualBuilderRoutes } from './routes/visual-builder';
 import { analyticsDashboardRoutes } from './routes/analytics-dashboard';
+
+// Next-Gen Feature Routes (v4.0)
+import { orchestrationRoutes } from './routes/orchestration';
+import { debuggingRoutes } from './routes/debugging';
+import { marketplaceIntelligenceRoutes } from './routes/marketplace-intelligence';
+import { ssoHubRoutes } from './routes/sso-hub';
+import { dependencyGraphRoutes } from './routes/dependency-graph';
+import { refactoringRoutes } from './routes/refactoring';
+import { ideRoutes } from './routes/ide';
+import { certificationRoutes } from './routes/certification';
+import { marketplaceTemplatesRoutes } from './routes/marketplace-templates';
+import { registrySyncRoutes } from './routes/registry-sync';
 
 const logger = createLogger({ name: 'skillforge-api' });
 
@@ -113,6 +126,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Prometheus metrics
   await app.register(metricsPlugin);
 
+  // WebSocket support for real-time collaboration
+  await app.register(websocketPlugin);
+
   // Error handling
   app.setErrorHandler(errorHandler);
 
@@ -174,6 +190,18 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(mcpRoutes, { prefix: '/api/v1/mcp' });
   await app.register(visualBuilderRoutes, { prefix: '/api/v1/builder' });
   await app.register(analyticsDashboardRoutes, { prefix: '/api/v1/analytics/dashboard' });
+
+  // Next-Gen Feature Routes (v4.0)
+  await app.register(orchestrationRoutes, { prefix: '/api/v1/orchestration' });
+  await app.register(debuggingRoutes, { prefix: '/api/v1/debug' });
+  await app.register(marketplaceIntelligenceRoutes, { prefix: '/api/v1/intelligence' });
+  await app.register(ssoHubRoutes, { prefix: '/api/v1/sso' });
+  await app.register(dependencyGraphRoutes, { prefix: '/api/v1/dependencies' });
+  await app.register(refactoringRoutes, { prefix: '/api/v1/refactoring' });
+  await app.register(ideRoutes, { prefix: '/api/v1/ide' });
+  await app.register(certificationRoutes, { prefix: '/api/v1/certification' });
+  await app.register(marketplaceTemplatesRoutes, { prefix: '/api/v1/templates' });
+  await app.register(registrySyncRoutes, { prefix: '/api/v1/registry' });
 
   return app;
 }

@@ -11,6 +11,9 @@ export interface AuthUser {
   username: string;
   displayName?: string;
   avatarUrl?: string;
+  isAdmin?: boolean;
+  ssoProvider?: string;
+  organizationId?: string;
 }
 
 declare module 'fastify' {
@@ -81,13 +84,63 @@ export async function requireAdmin(
     throw Errors.unauthorized();
   }
   
-  // In production, check user role from database
-  // For now, use a simple check based on special admin emails/usernames
+  // Check isAdmin flag from SSO or auth service
+  if (request.user.isAdmin) {
+    return;
+  }
+  
+  // Fallback: check user role from environment variable
   const adminUsers = (process.env.ADMIN_USERS || '').split(',').map(u => u.trim().toLowerCase());
   const isAdmin = adminUsers.includes(request.user.email.toLowerCase()) ||
                   adminUsers.includes(request.user.username.toLowerCase());
   
   if (!isAdmin) {
     throw Errors.forbidden('Admin access required');
+  }
+}
+
+/**
+ * Middleware to require organization membership
+ * Validates that the user belongs to the specified organization
+ */
+export async function requireOrganization(
+  request: FastifyRequest,
+  _reply: FastifyReply
+): Promise<void> {
+  if (!request.user) {
+    throw Errors.unauthorized();
+  }
+
+  // Extract organization ID from path or query
+  const orgId = (request.params as { organizationId?: string }).organizationId ||
+                (request.query as { organizationId?: string }).organizationId;
+
+  if (!orgId) {
+    throw Errors.badRequest('Organization ID required');
+  }
+
+  // If user has organization from SSO, verify it matches
+  if (request.user.organizationId && request.user.organizationId !== orgId) {
+    throw Errors.forbidden('Access denied to this organization');
+  }
+
+  // In production, verify membership through database
+  // For now, pass through if no explicit SSO organization
+}
+
+/**
+ * Middleware to verify SSO authentication source
+ * Use for endpoints that require SSO-authenticated users
+ */
+export async function requireSso(
+  request: FastifyRequest,
+  _reply: FastifyReply
+): Promise<void> {
+  if (!request.user) {
+    throw Errors.unauthorized();
+  }
+
+  if (!request.user.ssoProvider) {
+    throw Errors.forbidden('SSO authentication required');
   }
 }
