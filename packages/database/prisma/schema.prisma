@@ -1920,3 +1920,1391 @@ model VisualSkillDefinition {
   @@index([userId])
   @@index([publishedSkillId])
 }
+
+// ============================================================================
+// Feature 1: Skill Orchestration Engine (Enhanced)
+// ============================================================================
+
+model Workflow {
+  id              String   @id @default(cuid())
+  
+  // Identity
+  name            String
+  slug            String   @unique
+  description     String?
+  
+  // Ownership
+  authorId        String
+  organizationId  String?
+  
+  // Workflow definition (DAG)
+  definition      Json     // WorkflowDefinition type
+  
+  // Configuration
+  retryPolicy     Json?    // { maxRetries, backoffMs, retryOn }
+  timeoutMs       Int      @default(300000) // 5 minutes default
+  circuitBreaker  Json?    // { failureThreshold, resetTimeoutMs }
+  
+  // State
+  isValid         Boolean  @default(false)
+  validationErrors Json?
+  isPublished     Boolean  @default(false)
+  publishedAt     DateTime?
+  
+  // Stats
+  executionCount  Int      @default(0)
+  successCount    Int      @default(0)
+  failureCount    Int      @default(0)
+  avgDurationMs   Int?
+  
+  // Cost tracking
+  totalCostUsd    Decimal? @db.Decimal(10, 4)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  executions      WorkflowExecution[]
+  schedules       WorkflowSchedule[]
+  
+  @@index([authorId])
+  @@index([organizationId])
+  @@index([isPublished])
+}
+
+model WorkflowExecution {
+  id              String   @id @default(cuid())
+  workflowId      String
+  
+  // Trigger context
+  triggeredBy     WorkflowTrigger
+  triggerData     Json?
+  
+  // Execution context
+  userId          String?
+  organizationId  String?
+  
+  // Status
+  status          WorkflowExecutionStatus @default(PENDING)
+  
+  // Input/output
+  input           Json
+  output          Json?
+  
+  // Execution trace
+  stepExecutions  Json     @default("[]") // Array of step results
+  currentStep     String?  // Currently executing step ID
+  
+  // Error handling
+  errorMessage    String?
+  errorStepId     String?
+  retryCount      Int      @default(0)
+  
+  // Performance
+  startedAt       DateTime?
+  completedAt     DateTime?
+  durationMs      Int?
+  
+  // Cost tracking
+  estimatedCostUsd Decimal? @db.Decimal(10, 4)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  
+  // Relations
+  workflow        Workflow @relation(fields: [workflowId], references: [id])
+  
+  @@index([workflowId, createdAt])
+  @@index([status])
+  @@index([userId])
+}
+
+model WorkflowSchedule {
+  id              String   @id @default(cuid())
+  workflowId      String
+  
+  // Schedule configuration
+  name            String
+  cronExpression  String   // Cron syntax
+  timezone        String   @default("UTC")
+  
+  // Input for scheduled runs
+  defaultInput    Json     @default("{}")
+  
+  // State
+  isActive        Boolean  @default(true)
+  lastRunAt       DateTime?
+  nextRunAt       DateTime?
+  
+  // Stats
+  runCount        Int      @default(0)
+  failureCount    Int      @default(0)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  workflow        Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  
+  @@index([workflowId])
+  @@index([isActive, nextRunAt])
+}
+
+enum WorkflowTrigger {
+  MANUAL
+  SCHEDULE
+  WEBHOOK
+  EVENT
+  API
+}
+
+enum WorkflowExecutionStatus {
+  PENDING
+  QUEUED
+  RUNNING
+  PAUSED
+  WAITING_FOR_INPUT
+  COMPLETED
+  FAILED
+  CANCELLED
+  TIMED_OUT
+}
+
+// ============================================================================
+// Feature 2: Live Skill Debugging Console
+// ============================================================================
+
+model DebugSession {
+  id              String   @id @default(cuid())
+  
+  // Session identity
+  sessionToken    String   @unique
+  
+  // User
+  userId          String
+  
+  // Target skill
+  skillId         String
+  skillVersion    String?
+  
+  // Debug configuration
+  breakpoints     Json     @default("[]") // Array of { file, line, condition? }
+  watchExpressions Json    @default("[]") // Array of expressions to watch
+  
+  // State
+  status          DebugSessionStatus @default(INITIALIZING)
+  currentFile     String?
+  currentLine     Int?
+  callStack       Json     @default("[]") // Array of stack frames
+  variables       Json     @default("{}") // Current variable state
+  
+  // Console output
+  consoleBuffer   Json     @default("[]") // Array of { level, message, timestamp }
+  
+  // Resource limits
+  maxExecutionMs  Int      @default(30000)
+  memoryLimitMb   Int      @default(256)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  lastActivityAt  DateTime @default(now())
+  expiresAt       DateTime
+  
+  // Relations
+  events          DebugEvent[]
+  
+  @@index([sessionToken])
+  @@index([userId])
+  @@index([skillId])
+  @@index([expiresAt])
+}
+
+model DebugEvent {
+  id              String   @id @default(cuid())
+  sessionId       String
+  
+  // Event details
+  eventType       DebugEventType
+  eventData       Json
+  
+  // Source location
+  file            String?
+  line            Int?
+  column          Int?
+  
+  // Timestamps
+  timestamp       DateTime @default(now())
+  
+  // Relations
+  session         DebugSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  
+  @@index([sessionId, timestamp])
+  @@index([eventType])
+}
+
+enum DebugSessionStatus {
+  INITIALIZING
+  READY
+  RUNNING
+  PAUSED
+  STEPPING
+  TERMINATED
+  ERROR
+}
+
+enum DebugEventType {
+  BREAKPOINT_HIT
+  STEP_COMPLETED
+  VARIABLE_CHANGED
+  CONSOLE_OUTPUT
+  EXCEPTION_THROWN
+  TOOL_INVOKED
+  TOOL_COMPLETED
+  SESSION_STARTED
+  SESSION_ENDED
+}
+
+// ============================================================================
+// Feature 3: Skill Marketplace Intelligence
+// ============================================================================
+
+model MarketplaceInsight {
+  id              String   @id @default(cuid())
+  
+  // Insight type
+  insightType     InsightType
+  
+  // Scope
+  skillId         String?  // For skill-specific insights
+  categoryId      String?  // For category insights
+  authorId        String?  // For author insights
+  
+  // Insight data
+  title           String
+  description     String
+  confidence      Decimal  @db.Decimal(3, 2) // 0.00 to 1.00
+  priority        InsightPriority
+  
+  // Supporting data
+  metrics         Json     // Evidence and data points
+  recommendations Json     @default("[]") // Actionable recommendations
+  
+  // ML model info
+  modelVersion    String?
+  modelName       String?
+  
+  // Status
+  status          InsightStatus @default(ACTIVE)
+  acknowledgedAt  DateTime?
+  dismissedAt     DateTime?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  expiresAt       DateTime?
+  
+  @@index([insightType])
+  @@index([skillId])
+  @@index([authorId])
+  @@index([status])
+}
+
+model MarketGapAnalysis {
+  id              String   @id @default(cuid())
+  
+  // Gap identification
+  category        String
+  subcategory     String?
+  description     String
+  
+  // Demand signals
+  searchVolume    Int      @default(0)
+  requestCount    Int      @default(0)
+  competitorCount Int      @default(0)
+  
+  // Opportunity score (0-100)
+  opportunityScore Int     @default(0)
+  
+  // Market data
+  estimatedTam    Decimal? @db.Decimal(12, 2) // Total addressable market
+  avgPricing      Decimal? @db.Decimal(10, 2) // Average competitor pricing
+  
+  // Trend data
+  trendDirection  TrendDirection
+  trendStrength   Decimal  @db.Decimal(3, 2) // -1.00 to 1.00
+  
+  // Timestamps
+  analyzedAt      DateTime @default(now())
+  
+  @@unique([category, subcategory])
+  @@index([opportunityScore])
+}
+
+model DemandForecast {
+  id              String   @id @default(cuid())
+  
+  // Target
+  skillId         String?
+  category        String?
+  
+  // Forecast period
+  forecastDate    DateTime
+  granularity     ForecastGranularity
+  
+  // Predictions
+  predictedDownloads Int
+  predictedRevenue   Decimal? @db.Decimal(10, 2)
+  confidenceLower    Int      // Lower bound
+  confidenceUpper    Int      // Upper bound
+  
+  // Actual (filled in later)
+  actualDownloads Int?
+  actualRevenue   Decimal? @db.Decimal(10, 2)
+  
+  // Model info
+  modelVersion    String
+  mapeScore       Decimal? @db.Decimal(5, 2) // Mean Absolute Percentage Error
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  
+  @@unique([skillId, forecastDate, granularity])
+  @@unique([category, forecastDate, granularity])
+  @@index([forecastDate])
+}
+
+model PricingRecommendation {
+  id              String   @id @default(cuid())
+  skillId         String
+  
+  // Current vs recommended
+  currentPrice    Decimal  @db.Decimal(10, 2)
+  recommendedPrice Decimal @db.Decimal(10, 2)
+  priceChange     Decimal  @db.Decimal(5, 2) // Percentage change
+  
+  // Analysis
+  elasticityScore Decimal  @db.Decimal(4, 2) // Price elasticity estimate
+  competitorPricing Json   // Competitor price data
+  
+  // Impact projections
+  projectedRevenueChange Decimal @db.Decimal(5, 2) // % change
+  projectedVolumeChange  Decimal @db.Decimal(5, 2) // % change
+  
+  // Confidence
+  confidence      Decimal  @db.Decimal(3, 2)
+  
+  // Status
+  status          RecommendationStatus @default(PENDING)
+  appliedAt       DateTime?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  expiresAt       DateTime
+  
+  @@index([skillId])
+  @@index([status])
+}
+
+enum InsightType {
+  MARKET_GAP
+  TRENDING_TOPIC
+  PRICING_OPPORTUNITY
+  QUALITY_IMPROVEMENT
+  COMPETITION_ALERT
+  DEMAND_SPIKE
+  CHURN_RISK
+  GROWTH_OPPORTUNITY
+}
+
+enum InsightPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum InsightStatus {
+  ACTIVE
+  ACKNOWLEDGED
+  DISMISSED
+  EXPIRED
+  ACTED_UPON
+}
+
+enum TrendDirection {
+  RISING
+  STABLE
+  DECLINING
+}
+
+enum ForecastGranularity {
+  DAILY
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+}
+
+enum RecommendationStatus {
+  PENDING
+  APPLIED
+  DISMISSED
+  EXPIRED
+}
+
+// ============================================================================
+// Feature 4: Zero-Config Enterprise SSO Hub
+// ============================================================================
+
+model SSOProvider {
+  id              String   @id @default(cuid())
+  
+  // Identity
+  name            String
+  slug            String   @unique // e.g., "okta", "azure-ad"
+  displayName     String
+  
+  // Provider type
+  protocol        SSOProtocol
+  
+  // Configuration template
+  configTemplate  Json     // Required fields and their descriptions
+  setupGuide      String?  @db.Text // Markdown setup instructions
+  
+  // Assets
+  logoUrl         String?
+  
+  // Popularity
+  usageCount      Int      @default(0)
+  
+  // Status
+  isActive        Boolean  @default(true)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  connections     SSOConnection[]
+  
+  @@index([protocol])
+  @@index([isActive])
+}
+
+model SSOConnection {
+  id              String   @id @default(cuid())
+  organizationId  String
+  providerId      String
+  
+  // Connection name
+  name            String
+  
+  // Configuration (encrypted in practice)
+  config          Json     // Provider-specific configuration
+  
+  // SAML-specific
+  entityId        String?
+  ssoUrl          String?
+  certificate     String?  @db.Text
+  
+  // OIDC-specific
+  clientId        String?
+  clientSecret    String?  // Should be encrypted
+  discoveryUrl    String?
+  
+  // Domain mapping
+  emailDomains    String[] @default([]) // Auto-login for these domains
+  
+  // User provisioning
+  jitProvisioning Boolean  @default(true) // Just-in-time provisioning
+  defaultRole     OrgRole  @default(MEMBER)
+  
+  // Status
+  status          SSOConnectionStatus @default(PENDING)
+  lastTestedAt    DateTime?
+  lastErrorAt     DateTime?
+  errorMessage    String?
+  
+  // Stats
+  loginCount      Int      @default(0)
+  lastLoginAt     DateTime?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  provider        SSOProvider  @relation(fields: [providerId], references: [id])
+  loginEvents     SSOLoginEvent[]
+  
+  @@unique([organizationId, providerId])
+  @@index([organizationId])
+  @@index([status])
+}
+
+model SSOLoginEvent {
+  id              String   @id @default(cuid())
+  connectionId    String
+  
+  // User
+  userId          String?
+  email           String
+  
+  // Event details
+  eventType       SSOEventType
+  success         Boolean
+  errorCode       String?
+  errorMessage    String?
+  
+  // Context
+  ipAddress       String?
+  userAgent       String?
+  
+  // Timestamps
+  timestamp       DateTime @default(now())
+  
+  // Relations
+  connection      SSOConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  
+  @@index([connectionId, timestamp])
+  @@index([email])
+  @@index([success])
+}
+
+enum SSOProtocol {
+  SAML
+  OIDC
+  LDAP
+}
+
+enum SSOConnectionStatus {
+  PENDING
+  TESTING
+  ACTIVE
+  FAILED
+  DISABLED
+}
+
+enum SSOEventType {
+  LOGIN_ATTEMPT
+  LOGIN_SUCCESS
+  LOGIN_FAILURE
+  LOGOUT
+  TOKEN_REFRESH
+  PROVISION_USER
+}
+
+// ============================================================================
+// Feature 5: Skill Dependency Graph Visualizer
+// ============================================================================
+
+model SkillDependency {
+  id              String   @id @default(cuid())
+  
+  // Source skill
+  skillId         String
+  skillVersion    String
+  
+  // Dependency
+  dependencyName  String   // Package name or skill name
+  dependencyType  DependencyType
+  versionRange    String   // Semver range
+  resolvedVersion String?  // Actually resolved version
+  
+  // Dependency analysis
+  isDirectDependency Boolean @default(true)
+  depth           Int      @default(1)
+  
+  // Security & compatibility
+  hasVulnerability Boolean @default(false)
+  vulnerabilitySeverity String?
+  isOutdated      Boolean  @default(false)
+  latestVersion   String?
+  
+  // Conflict detection
+  hasConflict     Boolean  @default(false)
+  conflictWith    String?  // Conflicting package
+  conflictReason  String?
+  
+  // Timestamps
+  analyzedAt      DateTime @default(now())
+  
+  @@unique([skillId, skillVersion, dependencyName])
+  @@index([skillId])
+  @@index([dependencyName])
+  @@index([hasVulnerability])
+  @@index([hasConflict])
+}
+
+model DependencyGraph {
+  id              String   @id @default(cuid())
+  
+  // Scope
+  scopeType       DependencyGraphScope
+  scopeId         String   // Skill ID, Org ID, or "global"
+  
+  // Graph data (JSON representation of the graph)
+  nodes           Json     // Array of { id, name, version, type, metadata }
+  edges           Json     // Array of { source, target, type, versionRange }
+  
+  // Analysis summary
+  totalNodes      Int      @default(0)
+  totalEdges      Int      @default(0)
+  maxDepth        Int      @default(0)
+  vulnerableCount Int      @default(0)
+  outdatedCount   Int      @default(0)
+  conflictCount   Int      @default(0)
+  
+  // Timestamps
+  generatedAt     DateTime @default(now())
+  expiresAt       DateTime
+  
+  @@unique([scopeType, scopeId])
+  @@index([generatedAt])
+}
+
+enum DependencyType {
+  NPM_PACKAGE
+  SKILLFORGE_SKILL
+  PEER_DEPENDENCY
+  DEV_DEPENDENCY
+  OPTIONAL_DEPENDENCY
+}
+
+enum DependencyGraphScope {
+  SKILL
+  ORGANIZATION
+  ECOSYSTEM
+}
+
+// ============================================================================
+// Feature 6: AI Skill Refactoring Assistant
+// ============================================================================
+
+model RefactoringAnalysis {
+  id              String   @id @default(cuid())
+  skillId         String
+  versionId       String?
+  
+  // Analysis requestor
+  userId          String
+  
+  // Analysis scope
+  analysisType    RefactoringAnalysisType
+  
+  // Status
+  status          RefactoringStatus @default(PENDING)
+  
+  // Results
+  suggestions     Json     @default("[]") // Array of RefactoringSuggestion
+  overallScore    Int?     // 0-100 code quality score
+  
+  // Summary metrics
+  issueCount      Int      @default(0)
+  securityIssues  Int      @default(0)
+  performanceIssues Int    @default(0)
+  maintainabilityIssues Int @default(0)
+  
+  // AI metadata
+  modelUsed       String?
+  tokensUsed      Int?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  completedAt     DateTime?
+  
+  @@index([skillId])
+  @@index([userId])
+  @@index([status])
+}
+
+model RefactoringSuggestion {
+  id              String   @id @default(cuid())
+  analysisId      String
+  
+  // Suggestion details
+  suggestionType  SuggestionType
+  severity        SuggestionSeverity
+  
+  // Location
+  file            String
+  startLine       Int
+  endLine         Int
+  
+  // Content
+  title           String
+  description     String   @db.Text
+  rationale       String?  @db.Text
+  
+  // Code changes
+  originalCode    String?  @db.Text
+  suggestedCode   String?  @db.Text
+  
+  // Impact
+  impactScore     Int      @default(0) // 0-100
+  effort          SuggestionEffort
+  
+  // Related patterns
+  cweId           String?  // For security issues
+  relatedDocs     Json     @default("[]") // Links to documentation
+  
+  // Status
+  status          SuggestionStatus @default(PENDING)
+  appliedAt       DateTime?
+  dismissedAt     DateTime?
+  dismissReason   String?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  
+  @@index([analysisId])
+  @@index([suggestionType])
+  @@index([severity])
+  @@index([status])
+}
+
+enum RefactoringAnalysisType {
+  FULL
+  SECURITY_ONLY
+  PERFORMANCE_ONLY
+  STYLE_ONLY
+  API_MODERNIZATION
+}
+
+enum RefactoringStatus {
+  PENDING
+  ANALYZING
+  COMPLETED
+  FAILED
+}
+
+enum SuggestionType {
+  SECURITY_FIX
+  PERFORMANCE_IMPROVEMENT
+  CODE_SMELL
+  DEPRECATED_API
+  ERROR_HANDLING
+  TYPE_SAFETY
+  DOCUMENTATION
+  TESTING
+  ACCESSIBILITY
+  BEST_PRACTICE
+}
+
+enum SuggestionSeverity {
+  INFO
+  WARNING
+  ERROR
+  CRITICAL
+}
+
+enum SuggestionEffort {
+  TRIVIAL
+  EASY
+  MODERATE
+  SIGNIFICANT
+  MAJOR
+}
+
+enum SuggestionStatus {
+  PENDING
+  APPLIED
+  DISMISSED
+  PARTIALLY_APPLIED
+}
+
+// ============================================================================
+// Feature 7: Collaborative Skill IDE
+// ============================================================================
+
+model IDEProject {
+  id              String   @id @default(cuid())
+  
+  // Project identity
+  name            String
+  slug            String   @unique
+  
+  // Ownership
+  ownerId         String
+  organizationId  String?
+  
+  // Linked skill (if editing existing)
+  skillId         String?
+  
+  // Project state
+  files           Json     @default("[]") // Array of { path, content, language }
+  openFiles       Json     @default("[]") // Currently open file paths
+  
+  // Settings
+  settings        Json     @default("{}") // Editor settings
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  lastAccessedAt  DateTime @default(now())
+  
+  // Relations
+  collaborators   IDECollaborator[]
+  cursors         IDECursor[]
+  comments        IDEComment[]
+  
+  @@index([ownerId])
+  @@index([organizationId])
+  @@index([skillId])
+}
+
+model IDECollaborator {
+  id              String   @id @default(cuid())
+  projectId       String
+  userId          String
+  
+  // Permissions
+  role            IDECollaboratorRole @default(VIEWER)
+  
+  // Presence
+  isOnline        Boolean  @default(false)
+  lastActiveAt    DateTime @default(now())
+  
+  // Timestamps
+  joinedAt        DateTime @default(now())
+  
+  // Relations
+  project         IDEProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  @@unique([projectId, userId])
+  @@index([projectId])
+  @@index([userId])
+}
+
+model IDECursor {
+  id              String   @id @default(cuid())
+  projectId       String
+  userId          String
+  
+  // Cursor state
+  file            String
+  line            Int
+  column          Int
+  selectionStart  Json?    // { line, column }
+  selectionEnd    Json?    // { line, column }
+  
+  // Display
+  color           String   @default("#3B82F6")
+  
+  // Timestamps
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  project         IDEProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  @@unique([projectId, userId])
+  @@index([projectId])
+}
+
+model IDEComment {
+  id              String   @id @default(cuid())
+  projectId       String
+  userId          String
+  
+  // Location
+  file            String
+  line            Int
+  
+  // Content
+  content         String   @db.Text
+  
+  // Thread
+  parentId        String?
+  isResolved      Boolean  @default(false)
+  resolvedAt      DateTime?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  project         IDEProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  @@index([projectId, file])
+  @@index([parentId])
+}
+
+enum IDECollaboratorRole {
+  OWNER
+  EDITOR
+  COMMENTER
+  VIEWER
+}
+
+// ============================================================================
+// Feature 8: Skill Certification Program
+// ============================================================================
+
+model CertificationTrack {
+  id              String   @id @default(cuid())
+  
+  // Track identity
+  name            String   @unique
+  slug            String   @unique
+  description     String   @db.Text
+  
+  // Content
+  modules         Json     @default("[]") // Array of learning modules
+  prerequisites   Json     @default("[]") // Required prior certifications
+  
+  // Assessment
+  passingScore    Int      @default(70)
+  timeLimit       Int?     // Minutes for exam
+  
+  // Metadata
+  difficulty      CertificationDifficulty
+  estimatedHours  Int      @default(10)
+  
+  // Assets
+  badgeImageUrl   String?
+  certificateTemplate String?
+  
+  // Status
+  isActive        Boolean  @default(true)
+  
+  // Stats
+  enrollmentCount Int      @default(0)
+  completionCount Int      @default(0)
+  avgScore        Decimal? @db.Decimal(5, 2)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  enrollments     CertificationEnrollment[]
+  exams           CertificationExam[]
+  
+  @@index([isActive])
+  @@index([difficulty])
+}
+
+model CertificationEnrollment {
+  id              String   @id @default(cuid())
+  trackId         String
+  userId          String
+  
+  // Progress
+  status          EnrollmentStatus @default(ENROLLED)
+  progress        Int      @default(0) // 0-100
+  completedModules Json    @default("[]") // Array of module IDs
+  
+  // Exam attempts
+  examAttempts    Int      @default(0)
+  bestScore       Int?
+  
+  // Certificate
+  certificateId   String?  @unique
+  certifiedAt     DateTime?
+  certificateUrl  String?
+  
+  // Timestamps
+  enrolledAt      DateTime @default(now())
+  lastActivityAt  DateTime @default(now())
+  expiresAt       DateTime?
+  
+  // Relations
+  track           CertificationTrack @relation(fields: [trackId], references: [id])
+  
+  @@unique([trackId, userId])
+  @@index([trackId])
+  @@index([userId])
+  @@index([status])
+}
+
+model CertificationExam {
+  id              String   @id @default(cuid())
+  trackId         String
+  userId          String
+  
+  // Exam content
+  questions       Json     // Array of questions (randomized selection)
+  answers         Json     @default("{}") // User's answers
+  
+  // Results
+  status          ExamStatus @default(IN_PROGRESS)
+  score           Int?
+  passed          Boolean?
+  
+  // Timing
+  startedAt       DateTime @default(now())
+  submittedAt     DateTime?
+  timeSpentSecs   Int?
+  
+  // Proctoring (optional)
+  proctored       Boolean  @default(false)
+  proctoringData  Json?
+  
+  // Relations
+  track           CertificationTrack @relation(fields: [trackId], references: [id])
+  
+  @@index([trackId])
+  @@index([userId])
+  @@index([status])
+}
+
+model UserBadge {
+  id              String   @id @default(cuid())
+  userId          String
+  
+  // Badge info
+  badgeType       BadgeType
+  name            String
+  description     String
+  imageUrl        String?
+  
+  // Criteria met
+  criteria        Json     // How badge was earned
+  
+  // Display
+  isDisplayed     Boolean  @default(true)
+  displayOrder    Int      @default(0)
+  
+  // Timestamps
+  earnedAt        DateTime @default(now())
+  
+  @@unique([userId, badgeType, name])
+  @@index([userId])
+  @@index([badgeType])
+}
+
+enum CertificationDifficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  EXPERT
+}
+
+enum EnrollmentStatus {
+  ENROLLED
+  IN_PROGRESS
+  COMPLETED
+  EXPIRED
+  WITHDRAWN
+}
+
+enum ExamStatus {
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+  EXPIRED
+}
+
+enum BadgeType {
+  CERTIFICATION
+  ACHIEVEMENT
+  COMMUNITY
+  SPECIAL_EVENT
+  SKILL_MILESTONE
+}
+
+// ============================================================================
+// Feature 9: Private Skill Marketplace Templates
+// ============================================================================
+
+model MarketplaceTemplate {
+  id              String   @id @default(cuid())
+  
+  // Template identity
+  name            String   @unique
+  slug            String   @unique
+  description     String   @db.Text
+  
+  // Industry/vertical
+  industry        String   // e.g., "fintech", "healthcare", "legal"
+  
+  // Template configuration
+  defaultConfig   Json     // Default marketplace settings
+  defaultBranding Json     // Default branding settings
+  
+  // Pre-configured content
+  suggestedSkills Json     @default("[]") // Recommended skill IDs
+  compliancePresets Json   @default("[]") // Pre-configured policies
+  
+  // Assets
+  previewImageUrl String?
+  demoUrl         String?
+  
+  // Pricing
+  isFree          Boolean  @default(false)
+  priceUsd        Decimal? @db.Decimal(10, 2)
+  
+  // Stats
+  deploymentCount Int      @default(0)
+  rating          Decimal? @db.Decimal(3, 2)
+  
+  // Status
+  isActive        Boolean  @default(true)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  deployments     MarketplaceDeployment[]
+  
+  @@index([industry])
+  @@index([isActive])
+}
+
+model MarketplaceDeployment {
+  id              String   @id @default(cuid())
+  templateId      String?
+  organizationId  String
+  
+  // Deployment identity
+  name            String
+  slug            String   @unique
+  
+  // Configuration (merged from template + customizations)
+  config          Json
+  branding        Json
+  
+  // Domain
+  subdomain       String?  @unique // xxx.skillforge.dev
+  customDomain    String?  @unique
+  
+  // SSL
+  sslStatus       SSLStatus @default(PENDING)
+  sslExpiresAt    DateTime?
+  
+  // Content curation
+  includedSkills  Json     @default("[]")
+  excludedSkills  Json     @default("[]")
+  categories      Json     @default("[]")
+  
+  // Access control
+  isPublic        Boolean  @default(false)
+  accessType      MarketplaceAccessType @default(ORGANIZATION)
+  allowedDomains  String[] @default([])
+  
+  // Compliance
+  activePolicies  Json     @default("[]") // Policy IDs
+  
+  // Stats
+  viewCount       Int      @default(0)
+  skillInstalls   Int      @default(0)
+  activeUsers     Int      @default(0)
+  
+  // Status
+  status          DeploymentStatus @default(PROVISIONING)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deployedAt      DateTime?
+  
+  // Relations
+  template        MarketplaceTemplate? @relation(fields: [templateId], references: [id])
+  
+  @@index([organizationId])
+  @@index([templateId])
+  @@index([status])
+}
+
+enum SSLStatus {
+  PENDING
+  PROVISIONING
+  ACTIVE
+  EXPIRED
+  FAILED
+}
+
+enum MarketplaceAccessType {
+  PUBLIC
+  ORGANIZATION
+  INVITE_ONLY
+  SSO_REQUIRED
+}
+
+enum DeploymentStatus {
+  PROVISIONING
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+// ============================================================================
+// Feature 10: Cross-Platform Skill Sync
+// ============================================================================
+
+model ExternalRegistry {
+  id              String   @id @default(cuid())
+  
+  // Registry identity
+  name            String   @unique // e.g., "npm", "pypi", "github"
+  displayName     String
+  registryType    RegistryType
+  
+  // Configuration
+  baseUrl         String
+  apiEndpoint     String?
+  authType        RegistryAuthType
+  
+  // Status
+  isActive        Boolean  @default(true)
+  lastSyncedAt    DateTime?
+  syncStatus      SyncStatus @default(IDLE)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  connections     RegistryConnection[]
+  packages        SyncedPackage[]
+  
+  @@index([registryType])
+  @@index([isActive])
+}
+
+model RegistryConnection {
+  id              String   @id @default(cuid())
+  registryId      String
+  userId          String?
+  organizationId  String?
+  
+  // Credentials (encrypted)
+  credentials     Json     // Encrypted auth credentials
+  
+  // Scope
+  syncDirection   SyncDirection
+  packageFilter   String?  // Regex filter for packages
+  
+  // Status
+  isActive        Boolean  @default(true)
+  lastSyncAt      DateTime?
+  lastError       String?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  registry        ExternalRegistry @relation(fields: [registryId], references: [id])
+  
+  @@index([registryId])
+  @@index([userId])
+  @@index([organizationId])
+}
+
+model SyncedPackage {
+  id              String   @id @default(cuid())
+  registryId      String
+  
+  // External package info
+  externalName    String
+  externalVersion String
+  externalUrl     String?
+  
+  // Mapped SkillForge skill
+  skillId         String?
+  skillVersion    String?
+  
+  // Conversion status
+  conversionStatus ConversionStatus @default(PENDING)
+  conversionErrors Json?
+  
+  // AI conversion metadata
+  aiAssisted      Boolean  @default(false)
+  aiConfidence    Decimal? @db.Decimal(3, 2)
+  
+  // Manual review
+  needsReview     Boolean  @default(false)
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  
+  // Timestamps
+  discoveredAt    DateTime @default(now())
+  lastSyncedAt    DateTime @default(now())
+  
+  // Relations
+  registry        ExternalRegistry @relation(fields: [registryId], references: [id])
+  
+  @@unique([registryId, externalName])
+  @@index([registryId])
+  @@index([skillId])
+  @@index([conversionStatus])
+}
+
+model SyncJob {
+  id              String   @id @default(cuid())
+  
+  // Job scope
+  registryId      String
+  connectionId    String?
+  direction       SyncDirection
+  
+  // Job details
+  packageName     String?  // Specific package or null for full sync
+  
+  // Status
+  status          SyncJobStatus @default(QUEUED)
+  progress        Int      @default(0) // 0-100
+  
+  // Results
+  packagesProcessed Int    @default(0)
+  packagesSucceeded Int    @default(0)
+  packagesFailed    Int    @default(0)
+  
+  // Error tracking
+  errors          Json     @default("[]")
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  startedAt       DateTime?
+  completedAt     DateTime?
+  
+  @@index([registryId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+enum RegistryType {
+  NPM
+  PYPI
+  GITHUB_RELEASES
+  MAVEN
+  NUGET
+  CUSTOM
+}
+
+enum RegistryAuthType {
+  NONE
+  API_TOKEN
+  OAUTH
+  BASIC
+}
+
+enum SyncDirection {
+  IMPORT       // External -> SkillForge
+  EXPORT       // SkillForge -> External
+  BIDIRECTIONAL
+}
+
+enum SyncStatus {
+  IDLE
+  SYNCING
+  ERROR
+}
+
+enum ConversionStatus {
+  PENDING
+  CONVERTING
+  COMPLETED
+  FAILED
+  MANUAL_REQUIRED
+}
+
+enum SyncJobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
