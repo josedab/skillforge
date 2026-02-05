@@ -1,0 +1,25 @@
+{
+  "name": "@skillforge/workflow-chains",
+  "version": "1.0.0",
+  "description": "Advanced workflow chains and automation service for SkillForge",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.10.0",
+    "@skillforge/database": "workspace:*",
+    "@skillforge/shared": "workspace:*",
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "@skillforge/tsconfig": "workspace:*",
+    "@types/node": "^20.11.0",
+    "typescript": "^5.3.3",
+    "vitest": "^1.6.0"
+  }
+}
