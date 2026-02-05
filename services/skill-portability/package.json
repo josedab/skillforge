@@ -1,0 +1,31 @@
+{
+  "name": "@skillforge/skill-portability",
+  "version": "1.0.0",
+  "description": "Cross-platform skill portability service for SkillForge",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint src --ext .ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@skillforge/database": "workspace:*",
+    "@skillforge/shared": "workspace:*",
+    "zod": "^3.22.4",
+    "yaml": "^2.3.4",
+    "handlebars": "^4.7.8",
+    "semver": "^7.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/semver": "^7.5.8",
+    "typescript": "^5.3.3",
+    "vitest": "^1.2.0"
+  },
+  "peerDependencies": {
+    "@skillforge/database": "workspace:*"
+  }
+}
