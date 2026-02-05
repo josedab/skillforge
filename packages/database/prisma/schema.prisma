@@ -47,7 +47,13 @@ model User {
   skillGenerationRequests SkillGenerationRequest[]
   authorTrustScore      AuthorTrustScore?
   collaborationParticipants CollaborationParticipant[]
-  
+
+  // Workflow Chains
+  workflowChains        WorkflowChain[] @relation("WorkflowChainAuthor")
+
+  // AI Skill Copilot
+  copilotConversations  CopilotConversation[]
+
   @@index([email])
   @@index([githubId])
 }
@@ -127,7 +133,10 @@ model Organization {
   governancePolicies    GovernancePolicy[]
   skillApprovalRequests SkillApprovalRequest[]
   embeddedMarketplaces  EmbeddedMarketplace[]
-  
+
+  // Workflow Chains
+  workflowChains        WorkflowChain[] @relation("WorkflowChainOrganization")
+
   @@index([slug])
 }
 
@@ -237,7 +246,11 @@ model Skill {
   frameworkAdapters FrameworkAdapter[]
   snapshots       SkillSnapshot[]
   migrations      VersionMigration[]
-  
+
+  // Cross-Platform Portability
+  imports         SkillImport[]
+  exports         SkillExport[]
+
   @@unique([namespace, packageName])
   @@index([authorId])
   @@index([organizationId])
@@ -3307,4 +3320,245 @@ enum SyncJobStatus {
   COMPLETED
   FAILED
   CANCELLED
+}
+
+// ============================================================================
+// Workflow Chains & Automation
+// ============================================================================
+
+model WorkflowChain {
+  id              String   @id @default(cuid())
+
+  // Identity
+  name            String
+  slug            String   @unique
+  description     String?
+  category        String?
+
+  // Definition
+  definition      Json     // WorkflowChainDefinition
+
+  // Validation
+  isValid         Boolean  @default(false)
+  validationErrors Json?
+
+  // Status
+  isPublished     Boolean  @default(false)
+  publishedAt     DateTime?
+  isTemplate      Boolean  @default(false)
+
+  // Ownership
+  authorId        String
+  organizationId  String?
+
+  // Forking
+  forkedFromId    String?
+  createdFromTemplateId String?
+
+  // Stats
+  nodeCount       Int      @default(0)
+  executionCount  Int      @default(0)
+  successCount    Int      @default(0)
+  failureCount    Int      @default(0)
+  avgDurationMs   Int?
+  templateUsageCount Int   @default(0)
+
+  // Metadata
+  tags            String[] @default([])
+
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  author          User     @relation("WorkflowChainAuthor", fields: [authorId], references: [id])
+  organization    Organization? @relation("WorkflowChainOrganization", fields: [organizationId], references: [id])
+  forkedFrom      WorkflowChain? @relation("WorkflowChainForks", fields: [forkedFromId], references: [id])
+  forks           WorkflowChain[] @relation("WorkflowChainForks")
+  createdFromTemplate WorkflowChain? @relation("WorkflowChainTemplates", fields: [createdFromTemplateId], references: [id])
+  templatedChains WorkflowChain[] @relation("WorkflowChainTemplates")
+  executions      WorkflowChainExecution[]
+
+  @@index([authorId])
+  @@index([organizationId])
+  @@index([isPublished])
+  @@index([isTemplate])
+  @@index([category])
+  @@index([tags])
+}
+
+model WorkflowChainExecution {
+  id              String   @id @default(cuid())
+  chainId         String
+
+  // Trigger info
+  triggeredBy     String   @default("MANUAL") // MANUAL, SCHEDULE, WEBHOOK, EVENT, API, SUB_CHAIN
+  parentExecutionId String?
+
+  // User
+  userId          String?
+
+  // Status
+  status          WorkflowChainExecutionStatus @default(PENDING)
+  currentNodeId   String?
+
+  // Data
+  input           Json
+  output          Json?
+  nodeExecutions  Json?    // Array of node execution results
+
+  // Error info
+  errorMessage    String?
+  errorNodeId     String?
+
+  // Timing
+  startedAt       DateTime?
+  completedAt     DateTime?
+  durationMs      Int?
+
+  // Timestamps
+  createdAt       DateTime @default(now())
+
+  // Relations
+  chain           WorkflowChain @relation(fields: [chainId], references: [id], onDelete: Cascade)
+  parentExecution WorkflowChainExecution? @relation("SubChainExecutions", fields: [parentExecutionId], references: [id])
+  subExecutions   WorkflowChainExecution[] @relation("SubChainExecutions")
+
+  @@index([chainId])
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([parentExecutionId])
+}
+
+enum WorkflowChainExecutionStatus {
+  PENDING
+  QUEUED
+  RUNNING
+  PAUSED
+  WAITING_FOR_INPUT
+  WAITING_FOR_APPROVAL
+  COMPLETED
+  FAILED
+  CANCELLED
+  TIMED_OUT
+}
+
+// ============================================================================
+// AI Skill Copilot
+// ============================================================================
+
+model CopilotConversation {
+  id              String   @id @default(cuid())
+  userId          String
+
+  // Conversation metadata
+  title           String
+  state           String   @default("GATHERING_REQUIREMENTS")
+
+  // Messages and context
+  messages        Json     @default("[]")
+  context         Json     @default("{}")
+
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([state])
+  @@index([updatedAt])
+}
+
+// ============================================================================
+// Cross-Platform Skill Portability
+// ============================================================================
+
+enum SkillPortabilityPlatform {
+  SKILLFORGE
+  GITHUB_COPILOT
+  OPENAI_GPT
+  CLAUDE_MCP
+  GEMINI
+  LANGCHAIN
+  SEMANTIC_KERNEL
+}
+
+model SkillImport {
+  id              String   @id @default(cuid())
+  userId          String
+
+  // Source information
+  sourcePlatform  SkillPortabilityPlatform
+  sourceContent   String   @db.Text
+  sourceMetadata  Json?
+
+  // Result
+  skillId         String?
+  usfContent      Json?
+
+  // Status
+  status          String   @default("PENDING") // PENDING, PROCESSING, COMPLETED, FAILED
+  errors          String[]
+  warnings        String[]
+
+  // Timestamps
+  createdAt       DateTime @default(now())
+  completedAt     DateTime?
+
+  // Relations
+  skill           Skill?   @relation(fields: [skillId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([status])
+  @@index([sourcePlatform])
+}
+
+model SkillExport {
+  id              String   @id @default(cuid())
+  skillId         String
+  userId          String
+
+  // Target platforms
+  targetPlatforms SkillPortabilityPlatform[]
+
+  // Results per platform
+  results         Json     // Map<Platform, TranspilationResult>
+
+  // Download URLs (optional, for generated files)
+  downloadUrls    Json?    // Map<Platform, URL>
+  expiresAt       DateTime?
+
+  // Timestamps
+  createdAt       DateTime @default(now())
+
+  // Relations
+  skill           Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@index([skillId])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model PlatformCompatibilityCache {
+  id              String   @id @default(cuid())
+
+  // Platform pair
+  sourcePlatform  SkillPortabilityPlatform
+  targetPlatform  SkillPortabilityPlatform
+
+  // Compatibility data
+  overallScore    Int      // 0-100
+  features        Json     // FeatureCompatibility[]
+  warnings        String[]
+  recommendations String[]
+
+  // Cache metadata
+  cachedAt        DateTime @default(now())
+  expiresAt       DateTime
+
+  @@unique([sourcePlatform, targetPlatform])
+  @@index([expiresAt])
 }
